@@ -139,7 +139,9 @@ pub(crate) fn build(
     model.set_id(request.id());
 
     if config.profile == ResponseProfile::NoBid {
-        model.set_nbr(Some(config.nbr.unwrap_or(Nbr::UNKNOWN)));
+        let reason =
+            config.nbr.unwrap_or_else(|| entropy.pick(&Nbr::ALL).copied().unwrap_or(Nbr::UNKNOWN));
+        model.set_nbr(Some(reason));
         let mutation = degrade::apply_response(&mut model, request, spec, config.degrade, entropy);
         return GeneratedResponse { model, mutation };
     }

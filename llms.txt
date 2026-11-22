@@ -85,7 +85,8 @@ let json = response.to_json_string();
 - `Response::to_json_string()` / `write_json()` — the same writer contract as a request.
 - `pair(Profile, ResponseProfile, Seed)` — build both from one seed.
 - `ResponseProfile`: `BannerBid`, `VideoBid`, `NativeBid`, `DealBid`, `MultiSeat`, `NoBid`,
-  `MaximalResponse`; `NoBid` fits every request, the rest require the matching media or a `pmp`.
+  `MaximalResponse`; `NoBid` fits every request and draws `nbr` `0`/`2`/`3` from the seed unless
+  `.no_bid_reason(Nbr)` fixes it, the rest require the matching media or a `pmp`.
 - `ResponseMutation` — the response-side degrade set; separate from `Mutation` so request
   selection does not change.
 

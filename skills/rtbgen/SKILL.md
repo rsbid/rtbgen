@@ -35,8 +35,9 @@ let response = request
 let json: String = response.to_json_string();
 ```
 
-`pair(Profile, ResponseProfile, Seed)` builds both from one seed. `NoBid` fits every request;
-the other profiles return `IncompatibleResponse` when the request cannot carry them. Knobs:
+`pair(Profile, ResponseProfile, Seed)` builds both from one seed. `NoBid` fits every request and
+draws `nbr` `0`/`2`/`3` from the seed unless `.no_bid_reason(Nbr)` fixes it; the other profiles
+return `IncompatibleResponse` when the request cannot carry them. Knobs:
 `.seats(SeatCount::new(2))`, `.bids_per_seat(BidsPerSeat::new(2))`,
 `.price(Price::cpm(2.50))`, `.no_bid_reason(Nbr::KNOWN_SPIDER)` and `.degrade(...)`.
 The response entropy stream is derived from the seed, so generating a response does not change

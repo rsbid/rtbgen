@@ -236,6 +236,29 @@ fn a_no_bid_reason_is_written() {
 }
 
 #[test]
+fn no_bid_reasons_vary_with_the_seed() {
+    let request = request(Profile::Sparse, SpecVersion::V26, 0);
+    let mut seen = Vec::new();
+
+    for seed in 0_u64..512 {
+        let response = request
+            .respond(ResponseProfile::NoBid, Seed::new(seed))
+            .expect("no-bid fits every request")
+            .build();
+        let json = parse_response(&response);
+        let reason = json.pointer("/nbr").and_then(Value::as_u64).expect("nbr");
+
+        if !seen.contains(&reason) {
+            seen.push(reason);
+        }
+    }
+
+    for reason in [0_u64, 2, 3] {
+        assert!(seen.contains(&reason), "nbr {reason} never appeared");
+    }
+}
+
+#[test]
 fn degrade_zero_is_identical_to_no_knob() {
     let request = request(Profile::SiteDisplay, SpecVersion::V26, 1);
     let plain = request

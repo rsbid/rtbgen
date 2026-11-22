@@ -197,8 +197,8 @@ impl ResponseBuilder {
 
     /// Sets the `nbr` reason of a [`ResponseProfile::NoBid`] response.
     ///
-    /// The knob applies only to `NoBid`; a response that carries bids never
-    /// writes `nbr`.
+    /// Without this knob the seed draws one of [`Nbr::ALL`]. The knob applies
+    /// only to `NoBid`; a response that carries bids never writes `nbr`.
     #[must_use]
     pub const fn no_bid_reason(mut self, reason: Nbr) -> Self {
         self.config = self.config.no_bid_reason(reason);

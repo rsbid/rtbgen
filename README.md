@@ -88,9 +88,9 @@ let json: String = response.to_json_string();
 
 `pair(Profile, ResponseProfile, Seed)` builds both from one seed. The response has its own
 entropy stream derived from the seed, so generating one never shifts a request byte.
-`ResponseProfile::NoBid` fits every request and writes `nbr`; the other profiles return
-`IncompatibleResponse` when the request cannot carry them, for example `VideoBid` on a
-banner-only request. Knobs: `.seats(SeatCount::new(2))`, `.bids_per_seat(BidsPerSeat::new(2))`,
+`ResponseProfile::NoBid` fits every request and writes `nbr`; the seed draws one of `0`/`2`/`3`
+unless `.no_bid_reason(Nbr::...)` fixes it. The other profiles return `IncompatibleResponse` when
+the request cannot carry them, for example `VideoBid` on a banner-only request. Knobs: `.seats(SeatCount::new(2))`, `.bids_per_seat(BidsPerSeat::new(2))`,
 `.price(Price::cpm(2.50))`, `.no_bid_reason(Nbr::KNOWN_SPIDER)` and
 `.degrade(DegradeRate::percent(5))`.
 
