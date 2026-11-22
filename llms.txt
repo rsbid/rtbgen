@@ -55,11 +55,39 @@ golden corpus. Every knob is a typed value, so `build()` cannot fail.
 - `SpecVersion` — `.spec(SpecVersion::V25)`; 2.6 is the default.
 - `Currency`, `Floor`, `ImpressionCount`, `Deals` — typed knobs.
 - `Profile::from_name(&str)` / `Profile::ALL` — profiles as data.
-- `rtbgen::corpus::ALL` — versioned corpus of generated fixtures.
+- `rtbgen::corpus::ALL` — versioned corpus of generated requests.
+- `rtbgen::corpus::RESPONSES` — versioned corpus of generated responses.
 - `Request::from_entropy(profile, spec, &mut source)` — generate from any `Entropy` source;
   `Request::seed()` returns `None` for such a request.
 - `Request::from_entropy_with(profile, spec, rate, &mut source)` — the same, with a degrade rate.
 - `RngEntropy`, `BytesEntropy`, `Share`, `Span` — the public entropy seam.
+
+## Bid responses
+
+A response is a function of a request, so its `id`, `impid`, `dealid`, `cur`, `mtype` and
+dimensions always agree with the request.
+
+```rust
+use rtbgen::{Profile, Request, ResponseProfile, Seed};
+
+let request = Request::builder(Profile::PmpDeals).seed(Seed::new(42)).build();
+let response = request
+    .respond(ResponseProfile::DealBid, Seed::new(42))
+    .expect("a deal bid answers a deal request")
+    .build();
+let json = response.to_json_string();
+```
+
+- `Request::respond(ResponseProfile, Seed)` — start a response; returns
+  `IncompatibleResponse` when the request cannot carry the profile.
+- `ResponseBuilder` — `.seats()`, `.bids_per_seat()`, `.price(Price::cpm(..))`,
+  `.no_bid_reason(Nbr)`, `.degrade()`, `.build()`.
+- `Response::to_json_string()` / `write_json()` — the same writer contract as a request.
+- `pair(Profile, ResponseProfile, Seed)` — build both from one seed.
+- `ResponseProfile`: `BannerBid`, `VideoBid`, `NativeBid`, `DealBid`, `MultiSeat`, `NoBid`,
+  `MaximalResponse`; `NoBid` fits every request, the rest require the matching media or a `pmp`.
+- `ResponseMutation` — the response-side degrade set; separate from `Mutation` so request
+  selection does not change.
 
 ## Adapters
 
@@ -67,9 +95,11 @@ Optional features add APIs, never new bytes:
 
 - `arbitrary` — `Request: arbitrary::Arbitrary`; every byte slice becomes one request, and the
   adapter draws a degrade rate, so some inputs are deliberately malformed.
-- `proptest` — `rtbgen::proptest::request()` shrinks on the typed knobs, not raw bytes.
-- `serde` — `Request: serde::Serialize` for `serde_json`: `serde_json::to_string(&request)`
-  equals `request.to_json_string()`. Other serializers see the raw-value marker, not the object.
+- `proptest` — `rtbgen::proptest::request()` shrinks on the typed knobs, not raw bytes;
+  `rtbgen::proptest::pair()` adds a compatible response.
+- `serde` — `Request` and `Response` implement `serde::Serialize` for `serde_json`:
+  `serde_json::to_string(&request)` equals `request.to_json_string()`. Other serializers see the
+  raw-value marker, not the object.
 
 ## Profiles
 
@@ -95,6 +125,7 @@ non-ASCII `id`, `site`+`app`, over-cap and huge `imp` lists, duplicate `imp[].id
 
 `rtbgen --profile app_rewarded --seed 42 --count 10000 --out ./requests/`,
 `rtbgen --profile site_display --seed 42 --count 100 --degrade 5% --out ./malformed/`,
+`rtbgen --profile pmp_deals --seed 42 --respond deal_bid --out ./pairs/`,
 `rtbgen --list-profiles`, `rtbgen corpus --verify`.
 
 ## Docs

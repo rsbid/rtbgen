@@ -26,6 +26,7 @@ mod imp;
 mod media;
 mod party;
 mod request;
+mod response;
 
 pub(crate) use context::{Deal, DealList, Pmp, Regs, Source};
 pub(crate) use field::{Currencies, WireCurrency, WireId, WireNumber};
@@ -33,6 +34,7 @@ pub(crate) use imp::{Imp, ImpList};
 pub(crate) use media::{Banner, BannerList, Native, Video};
 pub(crate) use party::{App, Device, Geo, Publisher, Site, User};
 pub(crate) use request::RequestModel;
+pub(crate) use response::{Bid, ResponseModel};
 
 /// The exchange's impression cap, shared by `MultiImp` and `degrade`.
 pub(crate) const MAX_IMPRESSIONS: usize = 3;
@@ -45,6 +47,12 @@ pub(crate) const MAX_NODES: usize = 4;
 
 /// The largest number of companion banners on a video impression.
 pub(crate) const MAX_COMPANIONS: usize = 2;
+
+/// The largest number of seats in one bid response.
+pub(crate) const MAX_SEATS: usize = 3;
+
+/// The largest number of bids in one seat.
+pub(crate) const MAX_BIDS_PER_SEAT: usize = 3;
 
 #[cfg(test)]
 mod tests;

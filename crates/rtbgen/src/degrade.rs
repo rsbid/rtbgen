@@ -11,11 +11,15 @@
 
 use core::fmt;
 
-use crate::code::AuctionType;
+use crate::code::{AuctionType, MType, Nbr};
+use crate::currency::Currency;
+use crate::money::Money;
 use crate::raw::RawJson;
 use crate::rng::{Entropy, Share, Span};
 use crate::version::SpecVersion;
-use crate::wire::{App, Currencies, Imp, RequestModel, Site, WireCurrency, WireId, WireNumber};
+use crate::wire::{
+    App, Bid, Currencies, Imp, RequestModel, ResponseModel, Site, WireCurrency, WireId, WireNumber,
+};
 
 /// The share of requests that carry one deliberate violation.
 ///
@@ -362,6 +366,226 @@ pub(crate) fn apply(
         .filter(|mutation| mutation.applies(model, spec))
         .nth(index)?;
     mutation.apply_to(model, entropy);
+
+    Some(mutation)
+}
+
+/// One deliberate violation of a bid response.
+///
+/// This is a separate closed set from [`Mutation`]: the request selector picks
+/// by the number of applicable mutations, so adding response variants to it
+/// would change which defect an existing request seed receives.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResponseMutation {
+    /// `price` as the JSON string `"1.50"`.
+    PriceAsString,
+    /// A negative `price`.
+    PriceNegative,
+    /// An `impid` that names no impression of the request.
+    ImpIdOutsideRequest,
+    /// A `dealid` that names no deal of the request.
+    DealIdOutsideRequest,
+    /// A `cur` the request does not advertise.
+    CurrencyNotRequested,
+    /// An `mtype` that does not match the impression.
+    MTypeMismatch,
+    /// A bid without `adm`.
+    AdmMissing,
+    /// The same `bid.id` twice.
+    DuplicateBidIds,
+    /// `nbr` next to a non-empty `seatbid`.
+    NbrWithSeatBid,
+    /// A no-bid response without its `nbr` reason.
+    NbrMissing,
+    /// A `w` that does not come from the request.
+    WidthNotFromRequest,
+    /// An `nurl` that is not a URL.
+    NurlInvalid,
+}
+
+impl ResponseMutation {
+    /// Every response mutation, in the order the selector walks them.
+    ///
+    /// The order is part of the determinism contract: adding a variant changes
+    /// which defect a given seed selects.
+    pub const ALL: &'static [Self] = &[
+        Self::PriceAsString,
+        Self::PriceNegative,
+        Self::ImpIdOutsideRequest,
+        Self::DealIdOutsideRequest,
+        Self::CurrencyNotRequested,
+        Self::MTypeMismatch,
+        Self::AdmMissing,
+        Self::DuplicateBidIds,
+        Self::NbrWithSeatBid,
+        Self::NbrMissing,
+        Self::WidthNotFromRequest,
+        Self::NurlInvalid,
+    ];
+
+    /// The stable name used by the corpus manifest and the command line.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::PriceAsString => "price_as_string",
+            Self::PriceNegative => "price_negative",
+            Self::ImpIdOutsideRequest => "imp_id_outside_request",
+            Self::DealIdOutsideRequest => "deal_id_outside_request",
+            Self::CurrencyNotRequested => "currency_not_requested",
+            Self::MTypeMismatch => "m_type_mismatch",
+            Self::AdmMissing => "adm_missing",
+            Self::DuplicateBidIds => "duplicate_bid_ids",
+            Self::NbrWithSeatBid => "nbr_with_seat_bid",
+            Self::NbrMissing => "nbr_missing",
+            Self::WidthNotFromRequest => "width_not_from_request",
+            Self::NurlInvalid => "nurl_invalid",
+        }
+    }
+
+    /// Returns whether the response has a field this mutation can break.
+    fn applies(self, model: &ResponseModel, request: &RequestModel, spec: SpecVersion) -> bool {
+        match self {
+            Self::PriceAsString
+            | Self::PriceNegative
+            | Self::ImpIdOutsideRequest
+            | Self::WidthNotFromRequest
+            | Self::NurlInvalid => model.first_bid().is_some(),
+            Self::DealIdOutsideRequest => {
+                model.first_bid().is_some_and(|bid| bid.dealid().is_some())
+            }
+            Self::CurrencyNotRequested => {
+                model.bid_count() > 0 && unrequested_currency(request).is_some()
+            }
+            Self::MTypeMismatch => spec.is_v26() && model.first_bid().is_some(),
+            Self::AdmMissing => model.first_bid().is_some_and(|bid| bid.adm().is_some()),
+            Self::DuplicateBidIds => model.bid_count() >= 2,
+            Self::NbrWithSeatBid => model.bid_count() > 0 && model.nbr().is_none(),
+            Self::NbrMissing => model.bid_count() == 0 && model.nbr().is_some(),
+        }
+    }
+
+    /// Applies the mutation to a response model.
+    fn apply_to(self, model: &mut ResponseModel, request: &RequestModel) {
+        match self {
+            Self::PriceAsString => {
+                if let Some(bid) = model.first_bid_mut() {
+                    bid.set_price(Some(WireNumber::Text("1.50")));
+                }
+            }
+            Self::PriceNegative => {
+                if let Some(bid) = model.first_bid_mut() {
+                    bid.set_price(Some(WireNumber::number(Money::from_scaled(-15_000))));
+                }
+            }
+            Self::ImpIdOutsideRequest => {
+                if let Some(bid) = model.first_bid_mut() {
+                    bid.set_impid(WireId::Literal("999"));
+                }
+            }
+            Self::DealIdOutsideRequest => {
+                if let Some(bid) = model.first_bid_mut()
+                    && bid.dealid().is_some()
+                {
+                    bid.set_dealid(Some(WireId::Literal("deal-999")));
+                }
+            }
+            Self::CurrencyNotRequested => {
+                if let Some(currency) = unrequested_currency(request) {
+                    model.set_cur(Some(WireCurrency::code(currency)));
+                }
+            }
+            Self::MTypeMismatch => {
+                if let Some(bid) = model.first_bid_mut() {
+                    bid.set_mtype(Some(mismatched_type(bid)));
+                }
+            }
+            Self::AdmMissing => {
+                if let Some(bid) = model.first_bid_mut()
+                    && bid.adm().is_some()
+                {
+                    bid.set_adm(None);
+                }
+            }
+            Self::DuplicateBidIds => {
+                let Some(first) = model.first_bid_mut().map(|bid| bid.id()) else {
+                    return;
+                };
+                if let Some(second) = model.second_bid_mut() {
+                    second.set_id(first);
+                }
+            }
+            Self::NbrWithSeatBid => model.set_nbr(Some(Nbr::INVALID_REQUEST)),
+            Self::NbrMissing => model.set_nbr(None),
+            Self::WidthNotFromRequest => {
+                if let Some(bid) = model.first_bid_mut() {
+                    bid.set_w(Some(999_i32));
+                }
+            }
+            Self::NurlInvalid => {
+                if let Some(bid) = model.first_bid_mut() {
+                    bid.set_nurl(Some("not a url"));
+                }
+            }
+        }
+    }
+}
+
+/// Returns a currency the request does not advertise.
+fn unrequested_currency(request: &RequestModel) -> Option<Currency> {
+    let advertised = request.currencies().unwrap_or(&[]);
+    ["EUR", "GBP", "JPY", "CHF", "SEK"].into_iter().find_map(|code| {
+        let currency = Currency::from_code(code).ok()?;
+        (!advertised.contains(&currency)).then_some(currency)
+    })
+}
+
+/// Chooses a media type that does not match the bid's impression.
+fn mismatched_type(bid: &Bid) -> MType {
+    bid.mtype().map_or(MType::BANNER, MType::mismatched)
+}
+
+/// Draws at most one response mutation and applies it.
+///
+/// The decision is drawn after the response body, so a response without a
+/// mutation is byte-identical to the same response generated with
+/// [`DegradeRate::OFF`].
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the module is private; the callers are inside the crate"
+)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the selector binds the request, the spec and the entropy seam"
+)]
+pub(crate) fn apply_response(
+    model: &mut ResponseModel,
+    request: &RequestModel,
+    spec: SpecVersion,
+    rate: DegradeRate,
+    entropy: &mut impl Entropy,
+) -> Option<ResponseMutation> {
+    if !entropy.bit(rate.share()) {
+        return None;
+    }
+
+    let total = ResponseMutation::ALL
+        .iter()
+        .filter(|mutation| mutation.applies(model, request, spec))
+        .count();
+    let total = u32::try_from(total).ok()?;
+    if total == 0 {
+        return None;
+    }
+
+    let index = entropy.u32(Span::from_zero(total.saturating_sub(1)));
+    let index = usize::try_from(index).ok()?;
+    let mutation = ResponseMutation::ALL
+        .iter()
+        .copied()
+        .filter(|mutation| mutation.applies(model, request, spec))
+        .nth(index)?;
+    mutation.apply_to(model, request);
 
     Some(mutation)
 }

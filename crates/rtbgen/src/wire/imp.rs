@@ -101,6 +101,34 @@ impl Imp {
         self.video.as_mut()
     }
 
+    /// Returns the video of this impression, when it has one.
+    pub(crate) const fn video(&self) -> Option<&Video> {
+        self.video.as_ref()
+    }
+
+    /// Returns the audio of this impression, when it has one.
+    pub(crate) const fn audio(&self) -> Option<&Audio> {
+        self.audio.as_ref()
+    }
+
+    /// Returns the native object of this impression, when it has one.
+    pub(crate) const fn native(&self) -> Option<&Native> {
+        self.native.as_ref()
+    }
+
+    /// Returns the private marketplace of this impression, when it has one.
+    pub(crate) const fn pmp(&self) -> Option<&Pmp> {
+        self.pmp.as_ref()
+    }
+
+    /// Returns the impression floor, when it is a number.
+    pub(crate) const fn bidfloor(&self) -> Option<Money> {
+        match self.bidfloor {
+            Some(WireNumber::Number(value)) => Some(value),
+            Some(WireNumber::Text(_)) | None => None,
+        }
+    }
+
     #[cfg(test)]
     pub(crate) const fn pmp_for_tests(self) -> Option<Pmp> {
         self.pmp

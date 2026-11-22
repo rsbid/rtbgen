@@ -7,14 +7,19 @@
 
 use core::fmt;
 
+use crate::code::Nbr;
 use crate::deals::Deals;
 use crate::degrade::DegradeRate;
 use crate::deprecated::DeprecatedFields;
 use crate::floor::Floor;
 use crate::impressions::ImpressionCount;
+use crate::price::Price;
 use crate::privacy::{Consent, Privacy};
 use crate::profile::Profile;
 use crate::request::Request;
+use crate::response::{IncompatibleResponse, Response};
+use crate::response_count::{BidsPerSeat, SeatCount};
+use crate::response_profile::ResponseProfile;
 use crate::seed::Seed;
 use crate::version::SpecVersion;
 
@@ -136,6 +141,109 @@ impl CorpusEntry {
         }
 
         builder.build()
+    }
+}
+
+/// One golden bid response, paired with the request entry it answers.
+#[derive(Clone, Copy, Debug)]
+pub struct ResponseEntry {
+    name: &'static str,
+    request: CorpusEntry,
+    profile: ResponseProfile,
+    seed: Seed,
+    seats: Option<SeatCount>,
+    bids_per_seat: Option<BidsPerSeat>,
+    price: Option<Price>,
+    nbr: Option<Nbr>,
+    degrade: DegradeRate,
+}
+
+impl ResponseEntry {
+    /// The file stem of the entry inside [`DIR`].
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        self.name
+    }
+
+    /// The request entry the response answers.
+    #[must_use]
+    pub const fn request(self) -> CorpusEntry {
+        self.request
+    }
+
+    /// The response profile of the entry.
+    #[must_use]
+    pub const fn profile(self) -> ResponseProfile {
+        self.profile
+    }
+
+    /// The response seed of the entry.
+    #[must_use]
+    pub const fn seed(self) -> Seed {
+        self.seed
+    }
+
+    /// The seat override, when the entry exercises that knob.
+    #[must_use]
+    pub const fn seats(self) -> Option<SeatCount> {
+        self.seats
+    }
+
+    /// The bids-per-seat override, when the entry exercises that knob.
+    #[must_use]
+    pub const fn bids_per_seat(self) -> Option<BidsPerSeat> {
+        self.bids_per_seat
+    }
+
+    /// The price override, when the entry exercises that knob.
+    #[must_use]
+    pub const fn price(self) -> Option<Price> {
+        self.price
+    }
+
+    /// The no-bid reason, when the entry exercises that knob.
+    #[must_use]
+    pub const fn nbr(self) -> Option<Nbr> {
+        self.nbr
+    }
+
+    /// The degrade rate of the entry, off unless it exercises the knob.
+    #[must_use]
+    pub const fn degrade(self) -> DegradeRate {
+        self.degrade
+    }
+
+    /// Regenerates the response fixture.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IncompatibleResponse`] when the entry's request cannot carry
+    /// its response profile; the corpus test treats that as a broken entry.
+    #[expect(
+        clippy::large_stack_frames,
+        reason = "the request and response are fixed-capacity, allocation-free models"
+    )]
+    pub fn try_response(self) -> Result<Response, IncompatibleResponse> {
+        let request = self.request.request();
+        let mut builder = request.respond(self.profile, self.seed)?;
+
+        if let Some(seats) = self.seats {
+            builder = builder.seats(seats);
+        }
+        if let Some(bids) = self.bids_per_seat {
+            builder = builder.bids_per_seat(bids);
+        }
+        if let Some(price) = self.price {
+            builder = builder.price(price);
+        }
+        if let Some(reason) = self.nbr {
+            builder = builder.no_bid_reason(reason);
+        }
+        if self.degrade.basis_points() > 0 {
+            builder = builder.degrade(self.degrade);
+        }
+
+        Ok(builder.build())
     }
 }
 
@@ -330,6 +438,163 @@ pub const ALL: &[CorpusEntry] = &[
     ),
 ];
 
+/// Every golden bid response, in the order the manifest lists them.
+pub const RESPONSES: &[ResponseEntry] = &[
+    response_entry(
+        "response-banner-bid-v26-0",
+        entry("site_display-v26-0", SpecVersion::V26, Profile::SiteDisplay, 0),
+        ResponseProfile::BannerBid,
+        1,
+    ),
+    response_entry(
+        "response-banner-bid-v25-42",
+        entry("site_display-v25-42", SpecVersion::V25, Profile::SiteDisplay, 42),
+        ResponseProfile::BannerBid,
+        42,
+    ),
+    response_entry(
+        "response-video-bid-v26-7",
+        entry("site_video-v26-7", SpecVersion::V26, Profile::SiteVideo, 7),
+        ResponseProfile::VideoBid,
+        7,
+    ),
+    response_entry(
+        "response-video-bid-v25-7",
+        entry("site_video-v25-7", SpecVersion::V25, Profile::SiteVideo, 7),
+        ResponseProfile::VideoBid,
+        7,
+    ),
+    response_entry(
+        "response-native-bid-v26-3",
+        entry("site_native-v26-3", SpecVersion::V26, Profile::SiteNative, 3),
+        ResponseProfile::NativeBid,
+        3,
+    ),
+    response_entry(
+        "response-native-bid-v25-3",
+        entry("site_native-v25-3", SpecVersion::V25, Profile::SiteNative, 3),
+        ResponseProfile::NativeBid,
+        3,
+    ),
+    response_entry(
+        "response-deal-bid-v26-5",
+        entry("pmp_deals-v26-5", SpecVersion::V26, Profile::PmpDeals, 5),
+        ResponseProfile::DealBid,
+        5,
+    ),
+    response_entry(
+        "response-deal-bid-v25-5",
+        entry("pmp_deals-v25-5", SpecVersion::V25, Profile::PmpDeals, 5),
+        ResponseProfile::DealBid,
+        5,
+    ),
+    with_response_knobs(
+        response_entry(
+            "response-multi-seat-v26-9",
+            entry("multi_imp-v26-9", SpecVersion::V26, Profile::MultiImp, 9),
+            ResponseProfile::MultiSeat,
+            9,
+        ),
+        2,
+        2,
+        Some(20_000),
+    ),
+    with_response_knobs(
+        response_entry(
+            "response-multi-seat-v25-9",
+            entry("multi_imp-v25-9", SpecVersion::V25, Profile::MultiImp, 9),
+            ResponseProfile::MultiSeat,
+            9,
+        ),
+        2,
+        1,
+        None,
+    ),
+    with_nbr(
+        response_entry(
+            "response-no-bid-v26-0",
+            entry("sparse-v26-0", SpecVersion::V26, Profile::Sparse, 0),
+            ResponseProfile::NoBid,
+            0,
+        ),
+        Nbr::KNOWN_SPIDER,
+    ),
+    with_nbr(
+        response_entry(
+            "response-no-bid-v25-0",
+            entry("sparse-v25-0", SpecVersion::V25, Profile::Sparse, 0),
+            ResponseProfile::NoBid,
+            0,
+        ),
+        Nbr::INVALID_REQUEST,
+    ),
+    response_entry(
+        "response-maximal-v26-2",
+        entry("maximal-v26-2", SpecVersion::V26, Profile::Maximal, 2),
+        ResponseProfile::MaximalResponse,
+        2,
+    ),
+    response_entry(
+        "response-maximal-v25-2",
+        entry("maximal-v25-2", SpecVersion::V25, Profile::Maximal, 2),
+        ResponseProfile::MaximalResponse,
+        2,
+    ),
+    with_response_degrade(
+        response_entry(
+            "response-degrade-v26-42",
+            entry("site_display-v26-42", SpecVersion::V26, Profile::SiteDisplay, 42),
+            ResponseProfile::BannerBid,
+            42,
+        ),
+        100,
+    ),
+];
+
+const fn response_entry(
+    name: &'static str,
+    request: CorpusEntry,
+    profile: ResponseProfile,
+    seed: u64,
+) -> ResponseEntry {
+    ResponseEntry {
+        name,
+        request,
+        profile,
+        seed: Seed::new(seed),
+        seats: None,
+        bids_per_seat: None,
+        price: None,
+        nbr: None,
+        degrade: DegradeRate::OFF,
+    }
+}
+
+const fn with_response_knobs(
+    mut entry: ResponseEntry,
+    seats: u8,
+    bids_per_seat: u8,
+    scaled_price: Option<i64>,
+) -> ResponseEntry {
+    entry.seats = Some(SeatCount::new(seats));
+    entry.bids_per_seat = Some(BidsPerSeat::new(bids_per_seat));
+    entry.price = match scaled_price {
+        Some(scaled) => Some(Price::from_scaled(scaled)),
+        None => None,
+    };
+    entry
+}
+
+const fn with_nbr(mut entry: ResponseEntry, nbr: Nbr) -> ResponseEntry {
+    entry.nbr = Some(nbr);
+    entry
+}
+
+const fn with_response_degrade(mut entry: ResponseEntry, percent: u16) -> ResponseEntry {
+    entry.degrade = DegradeRate::percent(percent);
+    entry
+}
+
 /// Writes the human-readable `manifest.toml` index for [`ALL`].
 ///
 /// `rtbgen corpus --write` calls this after writing the JSON fixtures, so the
@@ -341,7 +606,11 @@ pub const ALL: &[CorpusEntry] = &[
 /// manifest; the function does not buffer or roll back.
 pub fn write_manifest(sink: &mut impl fmt::Write) -> fmt::Result {
     sink.write_str(MANIFEST_HEADER)?;
+    write_request_manifest(sink)?;
+    write_response_manifest(sink)
+}
 
+fn write_request_manifest(sink: &mut impl fmt::Write) -> fmt::Result {
     for (index, entry) in ALL.iter().enumerate() {
         if index != 0 {
             sink.write_str("\n")?;
@@ -374,6 +643,44 @@ pub fn write_manifest(sink: &mut impl fmt::Write) -> fmt::Result {
             writeln!(sink, "degrade = {percent}")?;
         }
         if let Some(mutation) = entry.request().mutation() {
+            writeln!(sink, "mutation = \"{}\"", mutation.name())?;
+        }
+    }
+
+    Ok(())
+}
+
+fn write_response_manifest(sink: &mut impl fmt::Write) -> fmt::Result {
+    for entry in RESPONSES {
+        sink.write_str("\n")?;
+        writeln!(sink, "[[response]]")?;
+        writeln!(sink, "name = \"{}\"", entry.name())?;
+        writeln!(sink, "request = \"{}\"", entry.request().name())?;
+        writeln!(sink, "spec = \"{}\"", entry.request().spec())?;
+        writeln!(sink, "request_profile = \"{}\"", entry.request().profile())?;
+        writeln!(sink, "request_seed = {}", entry.request().seed().into_inner())?;
+        writeln!(sink, "profile = \"{}\"", entry.profile())?;
+        writeln!(sink, "seed = {}", entry.seed().into_inner())?;
+
+        if let Some(seats) = entry.seats() {
+            writeln!(sink, "seats = {}", seats.count())?;
+        }
+        if let Some(bids) = entry.bids_per_seat() {
+            writeln!(sink, "bids_per_seat = {}", bids.count())?;
+        }
+        if let Some(price) = entry.price() {
+            writeln!(sink, "price_cpm = {}", price.money())?;
+        }
+        if let Some(nbr) = entry.nbr() {
+            writeln!(sink, "nbr = \"{}\"", nbr.name())?;
+        }
+        if entry.degrade().basis_points() > 0 {
+            let percent = entry.degrade().basis_points().checked_div(100).unwrap_or(0);
+            writeln!(sink, "degrade = {percent}")?;
+        }
+        if let Ok(response) = entry.try_response()
+            && let Some(mutation) = response.mutation()
+        {
             writeln!(sink, "mutation = \"{}\"", mutation.name())?;
         }
     }

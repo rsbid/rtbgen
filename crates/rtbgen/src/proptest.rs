@@ -17,6 +17,9 @@ use crate::impressions::ImpressionCount;
 use crate::privacy::Privacy;
 use crate::profile::Profile;
 use crate::request::Request;
+use crate::response::Response;
+use crate::response_count::{BidsPerSeat, SeatCount};
+use crate::response_profile::ResponseProfile;
 use crate::seed::Seed;
 use crate::version::SpecVersion;
 
@@ -25,6 +28,7 @@ const SPECS: &[SpecVersion] = &SpecVersion::ALL;
 const CURRENCIES: &[Currency] = &[Currency::USD, Currency::EUR, Currency::GBP];
 const PRIVACY: &[Privacy] = &Privacy::ALL;
 const DEPRECATED: &[DeprecatedFields] = &DeprecatedFields::ALL;
+const RESPONSE_PROFILES: &[ResponseProfile] = &ResponseProfile::ALL;
 
 /// A strategy over every profile, revision and typed knob.
 ///
@@ -67,6 +71,37 @@ pub fn request() -> impl Strategy<Value = Request> {
                 let builder = privacy.map_or(builder, |privacy| builder.privacy(privacy));
 
                 builder.build()
+            },
+        )
+}
+
+/// A strategy over a request and a compatible response.
+///
+/// The response profile is drawn from [`ResponseProfile::ALL`] and cases whose
+/// profile cannot answer the request are discarded, so the strategy only
+/// shrinks toward valid pairs. The optional seat and bids-per-seat knobs are
+/// clipped to the request's impressions by the same core as the builder.
+#[expect(
+    clippy::large_stack_frames,
+    reason = "the request and response are fixed-capacity, allocation-free models"
+)]
+pub fn pair() -> impl Strategy<Value = (Request, Response)> {
+    (
+        request(),
+        select(RESPONSE_PROFILES),
+        any::<u64>(),
+        option::of(1_u8..=SeatCount::MAX.count()),
+        option::of(1_u8..=BidsPerSeat::MAX.count()),
+    )
+        .prop_filter_map(
+            "a response profile that fits the request",
+            |(request, profile, seed, seats, bids)| {
+                let mut builder = request.respond(profile, Seed::new(seed)).ok()?;
+                builder = seats.map_or(builder, |count| builder.seats(SeatCount::new(count)));
+                builder =
+                    bids.map_or(builder, |count| builder.bids_per_seat(BidsPerSeat::new(count)));
+
+                Some((request, builder.build()))
             },
         )
 }

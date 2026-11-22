@@ -35,6 +35,8 @@
 //! | Property tests that shrink | the `proptest` feature: `rtbgen::proptest::request()` |
 //! | Serializing through `serde` | the `serde` feature: `serde_json::to_string(&request)` |
 //! | Your own deterministic source | [`Request::from_entropy`] and the [`Entropy`] trait |
+//! | A bid response for the request | [`Request::respond`] with a [`ResponseProfile`] |
+//! | A request and a response from one seed | [`pair`] |
 //!
 //! Both 2.x revisions share one wire model: [`SpecVersion::V25`] drops the
 //! fields the 2.6 revision added, and [`SpecVersion::V26`] is the default.
@@ -69,6 +71,32 @@
 //! always mutates. [`Mutation::ALL`] is the closed set and
 //! [`Request::mutation`] names the defect a request carries.
 //!
+//! ## Bid responses
+//!
+//! A response is a function of a request, not a standalone document: the id,
+//! impression ids, deal ids, advertised currency and media type are copied from
+//! the request, so a response cannot name an impression the request does not
+//! contain.
+//!
+//! ```rust
+//! use rtbgen::{Profile, Request, ResponseProfile, Seed};
+//!
+//! let request = Request::builder(Profile::PmpDeals).seed(Seed::new(42)).build();
+//! let response = request
+//!     .respond(ResponseProfile::DealBid, Seed::new(42))
+//!     .expect("a deal bid answers a deal request")
+//!     .build();
+//!
+//! let json: String = response.to_json_string();
+//! assert!(json.contains("\"dealid\":"));
+//! ```
+//!
+//! [`pair`] builds both from one seed. The response has its own entropy stream
+//! derived from the seed, so adding a response does not change the request
+//! bytes. [`ResponseProfile::NoBid`] fits every request; the other profiles
+//! return [`IncompatibleResponse`] when the request cannot carry them, for
+//! example `VideoBid` on a banner-only request.
+//!
 //! ## Privacy
 //!
 //! `regs`, `user.consent`, `regs.gpp` and the request location are one
@@ -88,7 +116,7 @@
 //! | `alloc` | `Request::to_json_string()` | yes |
 //! | `arbitrary` | `arbitrary::Arbitrary` for [`Request`] | no |
 //! | `proptest` | `rtbgen::proptest::request()` | no |
-//! | `serde` | `serde::Serialize` for [`Request`] (for `serde_json`) | no |
+//! | `serde` | `serde::Serialize` for [`Request`] and [`Response`] (for `serde_json`) | no |
 //!
 //! No feature changes the bytes of an existing `(spec, profile, seed, knobs)`
 //! tuple: the adapters only choose values, the writer is always the same.
@@ -114,6 +142,7 @@ mod builder;
 )]
 mod code;
 pub mod corpus;
+mod cpm;
 mod currency;
 mod deals;
 mod degrade;
@@ -140,6 +169,7 @@ mod impressions;
     reason = "the module is crate-private; `pub` would trip `unreachable_pub`"
 )]
 mod money;
+mod price;
 #[expect(
     clippy::redundant_pub_crate,
     reason = "the module is crate-private; `pub` would trip `unreachable_pub`"
@@ -154,6 +184,13 @@ pub mod proptest;
 )]
 mod raw;
 mod request;
+mod response;
+mod response_count;
+mod response_profile;
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the module is crate-private; `pub` would trip `unreachable_pub`"
+)]
 mod rng;
 mod seed;
 #[cfg(feature = "serde")]
@@ -171,15 +208,21 @@ mod wire;
 mod write;
 
 pub use builder::RequestBuilder;
+pub use code::{Nbr, UnknownNbr};
+pub use cpm::Cpm;
 pub use currency::{Currency, UnknownCurrency};
 pub use deals::Deals;
-pub use degrade::{DegradeRate, Mutation};
+pub use degrade::{DegradeRate, Mutation, ResponseMutation};
 pub use deprecated::{DeprecatedFields, UnknownDeprecatedFields};
 pub use floor::Floor;
 pub use impressions::ImpressionCount;
+pub use price::Price;
 pub use privacy::{Consent, Privacy, UnknownPrivacy};
 pub use profile::{Profile, UnknownProfile};
 pub use request::Request;
+pub use response::{IncompatibleResponse, Response, ResponseBuilder, pair};
+pub use response_count::{BidsPerSeat, SeatCount};
+pub use response_profile::{ResponseProfile, UnknownResponseProfile};
 pub use rng::{BytesEntropy, Entropy, RngEntropy, Share, Span};
 pub use seed::Seed;
 pub use version::{SpecVersion, UnknownSpecVersion};

@@ -8,6 +8,34 @@ The emitted bytes are part of the public API: changing them for an existing
 `(spec, profile, seed, knobs)` is a breaking change. `corpus/v1` is the initial
 byte contract.
 
+## [0.2.0] - Unreleased
+
+### Added
+
+- `BidResponse` generation: `Request::respond(ResponseProfile, Seed)` and
+  `pair(Profile, ResponseProfile, Seed)` build a response as a function of a request. The response
+  inherits `id`, `impid`, `dealid`, `cur`, `mtype` and dimensions from the request and uses a
+  separate entropy stream derived from the seed, so request bytes do not change.
+- Seven response profiles: `BannerBid`, `VideoBid`, `NativeBid`, `DealBid`, `MultiSeat`, `NoBid`
+  and `MaximalResponse`; `IncompatibleResponse` reports a profile the request cannot carry.
+- Response knobs: `SeatCount`, `BidsPerSeat`, `Price`, `Nbr` and `ResponseBuilder::degrade`.
+- `ResponseMutation`, a response-only degrade set, kept separate from the request `Mutation` so
+  request mutation selection does not change.
+- `Response` serialization through the `serde` feature and `rtbgen::proptest::pair()`.
+- Response fixtures in `corpus/v1` (`response-*.json` and `[[response]]` in the manifest) and
+  `rtbgen::corpus::RESPONSES`.
+- CLI: `--respond`, `--seats`, `--bids-per-seat`, `--price`, `--nbr`, `--response-degrade`; the
+  `--list-profiles` output now names the kind of each request and response profile.
+- `Cpm`, the shared money parse point behind `Floor` and `Price`. The public `Floor::cpm` and
+  `Price::cpm` constructors are the only float inputs; both convert to the integer model
+  immediately.
+
+### Changed
+
+- `rtbgen` now writes `request-NNNNNN.json` and, with `--respond`, `response-NNNNNN.json`; the
+  output of a request without `--respond` is unchanged.
+- No request bytes change: the existing `corpus/v1` request fixtures are byte-identical.
+
 ## [0.1.1] - 2026-11-21
 
 ### Fixed

@@ -7,6 +7,8 @@ use crate::builder::RequestBuilder;
 use crate::degrade::{DegradeRate, Mutation};
 use crate::generate::{self, Config, Generated};
 use crate::profile::Profile;
+use crate::response::{IncompatibleResponse, ResponseBuilder};
+use crate::response_profile::ResponseProfile;
 use crate::rng::Entropy;
 use crate::seed::Seed;
 use crate::version::SpecVersion;
@@ -42,6 +44,37 @@ impl Request {
         generated: &Generated,
     ) -> Self {
         Self { profile, seed, spec, model: *generated.model(), mutation: generated.mutation() }
+    }
+
+    /// Returns the wire model; used by the response generator.
+    pub(crate) const fn model(&self) -> &RequestModel {
+        &self.model
+    }
+
+    /// Starts a bid response that answers this request.
+    ///
+    /// The response inherits the request id, the impression and deal ids, the
+    /// advertised currencies, the media type and the dimensions, so it cannot
+    /// name an impression or a deal the request does not contain. The response
+    /// entropy stream is derived from `seed`, so generating a response does not
+    /// change the request bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IncompatibleResponse`](crate::IncompatibleResponse) when the
+    /// profile cannot answer the request: `VideoBid` on a banner-only request,
+    /// `DealBid` without a private marketplace, or `MultiSeat` on a single
+    /// impression.
+    pub fn respond(
+        self,
+        profile: ResponseProfile,
+        seed: Seed,
+    ) -> Result<ResponseBuilder, IncompatibleResponse> {
+        if let Some(reason) = generate::incompatible_reason(&self.model, profile) {
+            return Err(IncompatibleResponse::new(profile, reason));
+        }
+
+        Ok(ResponseBuilder::new(&self, seed, profile))
     }
 
     /// Generates a request from an entropy source.

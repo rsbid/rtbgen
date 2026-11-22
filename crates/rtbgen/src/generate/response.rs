@@ -1,0 +1,378 @@
+//! The response generation core.
+//!
+//! A response is a function of the request: the id, impression ids, deal ids,
+//! currencies, media type and dimensions are copied from the request model, not
+//! drawn independently. The seed only chooses the values the request leaves
+//! open, and the response entropy stream is derived from the request seed so
+//! adding responses never shifts a request byte.
+
+use crate::code::{
+    ApiFramework, CreativeAttribute, MType, Nbr, Protocol, QagMediaRating, SlotInPod,
+};
+use crate::currency::Currency;
+use crate::degrade::{self, DegradeRate, ResponseMutation};
+use crate::ids::{BidId, SeatId};
+use crate::money::Money;
+use crate::price::Price;
+use crate::response_count::{BidsPerSeat, SeatCount};
+use crate::response_profile::ResponseProfile;
+use crate::rng::Entropy;
+use crate::version::SpecVersion;
+use crate::wire::{Bid, Deal, Imp, RequestModel, ResponseModel, WireCurrency, WireId, WireNumber};
+
+const ADM_BANNER: &str = r#"<div data-rtbgen="banner"><a href="https://creative.example/click"><img src="https://creative.example/banner.png" alt=""></a></div>"#;
+const ADM_VIDEO: &str = r#"<VAST version="3.0"><!-- rtbgen VAST stub --><Ad><InLine><AdSystem>rtbgen</AdSystem><AdTitle>Example</AdTitle><Impression><![CDATA[https://creative.example/imp]]></Impression><Creatives><Creative><Linear><Duration>00:00:15</Duration><MediaFiles><MediaFile delivery="progressive" type="video/mp4"><![CDATA[https://creative.example/video.mp4]]></MediaFile></MediaFiles></Linear></Creative></Creatives></InLine></Ad></VAST>"#;
+const ADM_AUDIO: &str = r#"<VAST version="3.0"><!-- rtbgen VAST stub --><Ad><InLine><AdSystem>rtbgen</AdSystem><AdTitle>Example</AdTitle><Impression><![CDATA[https://creative.example/imp]]></Impression><Creatives><Creative><Linear><Duration>00:00:15</Duration><MediaFiles><MediaFile delivery="progressive" type="audio/mp4"><![CDATA[https://creative.example/audio.mp4]]></MediaFile></MediaFiles></Linear></Creative></Creatives></InLine></Ad></VAST>"#;
+const ADM_NATIVE: &str = r#"{"native":{"ver":"1.2","assets":[{"id":1,"title":{"text":"Example"}}],"link":{"url":"https://creative.example/click"},"imptrackers":["https://creative.example/imp"]}}"#;
+
+/// The resolved response builder configuration.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ResponseConfig {
+    profile: ResponseProfile,
+    seats: Option<SeatCount>,
+    bids_per_seat: Option<BidsPerSeat>,
+    price: Option<Price>,
+    nbr: Option<Nbr>,
+    degrade: DegradeRate,
+}
+
+impl ResponseConfig {
+    pub(crate) const fn new(profile: ResponseProfile) -> Self {
+        Self {
+            profile,
+            seats: None,
+            bids_per_seat: None,
+            price: None,
+            nbr: None,
+            degrade: DegradeRate::OFF,
+        }
+    }
+
+    pub(crate) const fn seats(mut self, seats: SeatCount) -> Self {
+        self.seats = Some(seats);
+        self
+    }
+
+    pub(crate) const fn bids_per_seat(mut self, bids: BidsPerSeat) -> Self {
+        self.bids_per_seat = Some(bids);
+        self
+    }
+
+    pub(crate) const fn price(mut self, price: Price) -> Self {
+        self.price = Some(price);
+        self
+    }
+
+    pub(crate) const fn no_bid_reason(mut self, nbr: Nbr) -> Self {
+        self.nbr = Some(nbr);
+        self
+    }
+
+    pub(crate) const fn degrade(mut self, degrade: DegradeRate) -> Self {
+        self.degrade = degrade;
+        self
+    }
+
+    pub(crate) const fn profile(self) -> ResponseProfile {
+        self.profile
+    }
+}
+
+/// A generated response and the defect it carries.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct GeneratedResponse {
+    model: ResponseModel,
+    mutation: Option<ResponseMutation>,
+}
+
+impl GeneratedResponse {
+    pub(crate) const fn model(&self) -> &ResponseModel {
+        &self.model
+    }
+
+    pub(crate) const fn mutation(&self) -> Option<ResponseMutation> {
+        self.mutation
+    }
+}
+
+/// Returns why `profile` cannot answer this request, or `None` when it can.
+pub(crate) fn incompatible_reason(
+    request: &RequestModel,
+    profile: ResponseProfile,
+) -> Option<&'static str> {
+    match profile {
+        ResponseProfile::NoBid => None,
+        ResponseProfile::BannerBid => {
+            no_impression(request, "banner", |imp| imp.banner().is_some())
+        }
+        ResponseProfile::VideoBid => no_impression(request, "video", |imp| imp.video().is_some()),
+        ResponseProfile::NativeBid => {
+            no_impression(request, "native", |imp| imp.native().is_some())
+        }
+        ResponseProfile::DealBid => no_impression(request, "deal", has_deal),
+        ResponseProfile::MultiSeat => (request.impressions().count() < 2)
+            .then_some("the request has fewer than two impressions"),
+        ResponseProfile::MaximalResponse => no_impression(request, "media", |_| true),
+    }
+}
+
+fn no_impression(
+    request: &RequestModel,
+    kind: &'static str,
+    matches: impl Fn(&Imp) -> bool,
+) -> Option<&'static str> {
+    if request.impressions().iter().any(matches) { None } else { Some(kind) }
+}
+
+fn has_deal(imp: &Imp) -> bool {
+    imp.pmp().is_some_and(|pmp| pmp.deals().count() > 0)
+}
+
+/// Builds a response from the request and the resolved configuration.
+pub(crate) fn build(
+    request: &RequestModel,
+    spec: SpecVersion,
+    config: ResponseConfig,
+    entropy: &mut impl Entropy,
+) -> GeneratedResponse {
+    let mut model = ResponseModel::default();
+    model.set_id(request.id());
+
+    if config.profile == ResponseProfile::NoBid {
+        model.set_nbr(Some(config.nbr.unwrap_or(Nbr::UNKNOWN)));
+        let mutation = degrade::apply_response(&mut model, request, spec, config.degrade, entropy);
+        return GeneratedResponse { model, mutation };
+    }
+
+    let mut candidates = [None; crate::wire::MAX_IMPRESSIONS];
+    let mut count = 0_u8;
+    for imp in request.impressions().iter() {
+        if matches_profile(config.profile, imp)
+            && let Some(slot) = candidates.get_mut(usize::from(count))
+        {
+            *slot = Some(imp);
+            count = count.saturating_add(1);
+        }
+    }
+
+    if count == 0 {
+        // `Request::respond` rejects this combination; a model built directly
+        // still has to be total, so it degrades to a no-bid instead of panicking.
+        model.set_nbr(Some(Nbr::INVALID_REQUEST));
+        let mutation = degrade::apply_response(&mut model, request, spec, config.degrade, entropy);
+        return GeneratedResponse { model, mutation };
+    }
+
+    let seats = u16::from(config.seats.unwrap_or_else(|| default_seats(config.profile)).count());
+    let per_seat =
+        u16::from(config.bids_per_seat.unwrap_or_else(|| default_bids(config.profile)).count());
+    let total = seats.saturating_mul(per_seat).min(u16::from(count));
+    let seats_used = u8::try_from(total.min(seats)).unwrap_or(u8::MAX);
+
+    for index in 0..seats_used {
+        model.seats_mut().push_seat(SeatId::new(u64::from(index).saturating_add(1)));
+    }
+
+    let currency = response_currency(request);
+    model.set_cur(Some(WireCurrency::code(currency)));
+    model.set_bidid(Some(BidId::new(1)));
+
+    let mut seat_index = 0_usize;
+    for index in 0..u8::try_from(total).unwrap_or(u8::MAX) {
+        let Some(imp) = candidates.get(usize::from(index)).and_then(|slot| *slot) else {
+            continue;
+        };
+        let bid = build_bid(imp, config, index);
+        model.seats_mut().push_bid(seat_index, &bid);
+
+        seat_index = if seat_index.saturating_add(1) >= usize::from(seats_used) {
+            0
+        } else {
+            seat_index.saturating_add(1)
+        };
+    }
+
+    if config.profile == ResponseProfile::MaximalResponse {
+        model.set_customdata(Some("custom-data"));
+        model.set_ext(Some(crate::raw::RawJson::from_static(r#"{"k":1}"#)));
+    }
+
+    for seat in model.seats_mut().iter_mut() {
+        if seat.bid_count() > 1 {
+            seat.set_group(Some(crate::flag::Flag::Yes));
+        }
+    }
+
+    let mutation = degrade::apply_response(&mut model, request, spec, config.degrade, entropy);
+
+    GeneratedResponse { model, mutation }
+}
+
+fn matches_profile(profile: ResponseProfile, imp: &Imp) -> bool {
+    match profile {
+        ResponseProfile::BannerBid => imp.banner().is_some(),
+        ResponseProfile::VideoBid => imp.video().is_some(),
+        ResponseProfile::NativeBid => imp.native().is_some(),
+        ResponseProfile::DealBid => has_deal(imp),
+        ResponseProfile::MultiSeat | ResponseProfile::MaximalResponse => true,
+        ResponseProfile::NoBid => false,
+    }
+}
+
+const fn default_seats(profile: ResponseProfile) -> SeatCount {
+    match profile {
+        ResponseProfile::MultiSeat => SeatCount::new(2),
+        ResponseProfile::BannerBid
+        | ResponseProfile::VideoBid
+        | ResponseProfile::NativeBid
+        | ResponseProfile::DealBid
+        | ResponseProfile::NoBid
+        | ResponseProfile::MaximalResponse => SeatCount::new(1),
+    }
+}
+
+const fn default_bids(profile: ResponseProfile) -> BidsPerSeat {
+    match profile {
+        ResponseProfile::MaximalResponse => BidsPerSeat::new(3),
+        ResponseProfile::BannerBid
+        | ResponseProfile::VideoBid
+        | ResponseProfile::NativeBid
+        | ResponseProfile::DealBid
+        | ResponseProfile::MultiSeat
+        | ResponseProfile::NoBid => BidsPerSeat::new(1),
+    }
+}
+
+fn response_currency(request: &RequestModel) -> Currency {
+    request.currencies().and_then(|codes| codes.first().copied()).unwrap_or(Currency::USD)
+}
+
+fn build_bid(imp: &Imp, config: ResponseConfig, index: u8) -> Bid {
+    let maximals = config.profile == ResponseProfile::MaximalResponse;
+    let media = if maximals { MediaKind::richest(imp) } else { MediaKind::of(imp) }
+        .unwrap_or(MediaKind::Banner);
+    let deal = imp.pmp().and_then(|pmp| pmp.deals().first());
+    let price = config.price.map_or_else(|| derived_price(imp, deal), Price::money);
+    let (w, h) = media.dimensions(imp);
+    let cat: &'static [&'static str] = if maximals { &["IAB1"] } else { &[] };
+    let attr: &'static [CreativeAttribute] =
+        if maximals { &[CreativeAttribute::AUDIO_AUTOPLAY] } else { &[] };
+
+    Bid {
+        id: WireId::id(BidId::new(u64::from(index).saturating_add(1))),
+        impid: imp.id(),
+        price: Some(WireNumber::number(price)),
+        nurl: Some("https://track.example/win"),
+        burl: maximals.then_some("https://track.example/bill"),
+        lurl: maximals.then_some("https://track.example/loss"),
+        adm: Some(media.adm()),
+        adid: Some("ad-1"),
+        adomain: &["advertiser.example"],
+        bundle: maximals.then_some("com.example.app"),
+        iurl: maximals.then_some("https://creative.example/image.png"),
+        cid: Some("campaign-1"),
+        crid: Some("creative-1"),
+        tactic: maximals.then_some("tactic-1"),
+        cat,
+        attr,
+        api: maximals.then_some(ApiFramework::MRAID_2),
+        protocol: media.protocol(),
+        qagmediarating: maximals.then_some(QagMediaRating::ALL_AUDIENCES),
+        language: Some("en"),
+        dealid: deal.map(|deal| WireId::id(deal.id())),
+        w,
+        h,
+        wratio: maximals.then_some(100),
+        hratio: maximals.then_some(100),
+        exp: maximals.then_some(3_600),
+        dur: media.duration(),
+        mtype: Some(media.mtype()),
+        slotinpod: maximals.then_some(SlotInPod::NOT_IN_POD),
+        ext: maximals.then_some(crate::raw::RawJson::from_static(r#"{"k":1}"#)),
+    }
+}
+
+/// Derives a price at or above the impression/deal floor.
+fn derived_price(imp: &Imp, deal: Option<&Deal>) -> Money {
+    let floor = imp.bidfloor().unwrap_or(Money::from_scaled(0));
+    let deal_floor = deal.and_then(Deal::bidfloor).unwrap_or(Money::from_scaled(0));
+    floor.max(deal_floor).max(Money::from_scaled(1_000)).saturating_add(Money::from_scaled(500))
+}
+
+/// The media of one bid, and its request-derived fields.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MediaKind {
+    Banner,
+    Video,
+    Audio,
+    Native,
+}
+
+impl MediaKind {
+    const fn of(imp: &Imp) -> Option<Self> {
+        if imp.banner().is_some() {
+            Some(Self::Banner)
+        } else if imp.video().is_some() {
+            Some(Self::Video)
+        } else if imp.audio().is_some() {
+            Some(Self::Audio)
+        } else if imp.native().is_some() {
+            Some(Self::Native)
+        } else {
+            None
+        }
+    }
+
+    /// Picks the media that exercises the most bid fields.
+    ///
+    /// `MaximalResponse` prefers video because it is the only media that
+    /// legitimately carries `protocol`, `dur` and a pixel size together.
+    const fn richest(imp: &Imp) -> Option<Self> {
+        if imp.video().is_some() { Some(Self::Video) } else { Self::of(imp) }
+    }
+    const fn mtype(self) -> MType {
+        match self {
+            Self::Banner => MType::BANNER,
+            Self::Video => MType::VIDEO,
+            Self::Audio => MType::AUDIO,
+            Self::Native => MType::NATIVE,
+        }
+    }
+
+    const fn adm(self) -> &'static str {
+        match self {
+            Self::Banner => ADM_BANNER,
+            Self::Video => ADM_VIDEO,
+            Self::Audio => ADM_AUDIO,
+            Self::Native => ADM_NATIVE,
+        }
+    }
+
+    const fn protocol(self) -> Option<Protocol> {
+        match self {
+            Self::Video | Self::Audio => Some(Protocol::VAST_4_0),
+            Self::Banner | Self::Native => None,
+        }
+    }
+
+    const fn duration(self) -> Option<u32> {
+        match self {
+            Self::Video | Self::Audio => Some(15),
+            Self::Banner | Self::Native => None,
+        }
+    }
+
+    fn dimensions(self, imp: &Imp) -> (Option<i32>, Option<i32>) {
+        match self {
+            Self::Banner => (
+                imp.banner().and_then(crate::wire::Banner::w),
+                imp.banner().and_then(crate::wire::Banner::h),
+            ),
+            Self::Video => (
+                imp.video().and_then(crate::wire::Video::w).and_then(|w| i32::try_from(w).ok()),
+                imp.video().and_then(crate::wire::Video::h).and_then(|h| i32::try_from(h).ok()),
+            ),
+            Self::Audio | Self::Native => (None, None),
+        }
+    }
+}

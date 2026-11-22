@@ -4,11 +4,15 @@ use std::fmt;
 use std::path::PathBuf;
 
 use rtbgen::{
-    Currency, Deals, DegradeRate, DeprecatedFields, Floor, ImpressionCount, Privacy, Profile, Seed,
-    SpecVersion,
+    BidsPerSeat, Currency, Deals, DegradeRate, DeprecatedFields, Floor, ImpressionCount, Nbr,
+    Price, Privacy, Profile, ResponseProfile, SeatCount, Seed, SpecVersion,
 };
 
 /// A fully parsed command.
+#[expect(
+    clippy::large_enum_variant,
+    reason = "the parsed Generate value is the command's payload and is built once"
+)]
 pub(crate) enum Command {
     Generate(Generate),
     ListProfiles,
@@ -33,6 +37,12 @@ pub(crate) struct Generate {
     pub(crate) privacy: Option<Privacy>,
     pub(crate) degrade: Option<DegradeRate>,
     pub(crate) deprecated: DeprecatedFields,
+    pub(crate) respond: Option<ResponseProfile>,
+    pub(crate) seats: Option<SeatCount>,
+    pub(crate) bids_per_seat: Option<BidsPerSeat>,
+    pub(crate) price: Option<Price>,
+    pub(crate) nbr: Option<Nbr>,
+    pub(crate) response_degrade: Option<DegradeRate>,
     pub(crate) out: Option<PathBuf>,
 }
 
@@ -77,6 +87,12 @@ impl Default for Generate {
             privacy: None,
             degrade: None,
             deprecated: DeprecatedFields::Omit,
+            respond: None,
+            seats: None,
+            bids_per_seat: None,
+            price: None,
+            nbr: None,
+            response_degrade: None,
             out: None,
         }
     }
@@ -111,6 +127,10 @@ impl<I: Iterator<Item = String>> Parser<I> {
     }
 
     fn option(&mut self, flag: &str) -> Result<(), Error> {
+        if self.response_option(flag)? {
+            return Ok(());
+        }
+
         match flag {
             "--profile" => {
                 let value = self.value("--profile")?;
@@ -170,6 +190,46 @@ impl<I: Iterator<Item = String>> Parser<I> {
         }
 
         Ok(())
+    }
+
+    fn response_option(&mut self, flag: &str) -> Result<bool, Error> {
+        match flag {
+            "--respond" => {
+                let value = self.value("--respond")?;
+                self.generate.respond = Some(
+                    ResponseProfile::from_name(&value)
+                        .map_err(|error| Error::invalid("--respond", value, &error))?,
+                );
+            }
+            "--seats" => {
+                let value = self.value("--seats")?;
+                let count: u8 = parse(&value, "--seats")?;
+                self.generate.seats = Some(SeatCount::new(count));
+            }
+            "--bids-per-seat" => {
+                let value = self.value("--bids-per-seat")?;
+                let count: u8 = parse(&value, "--bids-per-seat")?;
+                self.generate.bids_per_seat = Some(BidsPerSeat::new(count));
+            }
+            "--price" => {
+                let value = self.value("--price")?;
+                self.generate.price = Some(Price::cpm(parse(&value, "--price")?));
+            }
+            "--nbr" => {
+                let value = self.value("--nbr")?;
+                self.generate.nbr = Some(
+                    Nbr::from_name(&value)
+                        .map_err(|error| Error::invalid("--nbr", value, &error))?,
+                );
+            }
+            "--response-degrade" => {
+                let value = self.value("--response-degrade")?;
+                self.generate.response_degrade = Some(DegradeRate::percent(parse_degrade(&value)?));
+            }
+            _ => return Ok(false),
+        }
+
+        Ok(true)
     }
 
     fn value(&mut self, flag: &'static str) -> Result<String, Error> {
@@ -250,6 +310,8 @@ pub(crate) enum Error {
     ConflictingModes,
     /// The corpus on disk differs from the generator.
     CorpusMismatch(u32),
+    /// A response profile cannot answer the request.
+    Incompatible(Box<str>),
     /// The filesystem or a stream failed.
     Io(std::io::Error),
 }
@@ -283,6 +345,7 @@ impl fmt::Display for Error {
             Self::CorpusMismatch(count) => {
                 write!(f, "{count} corpus fixtures differ from the generator")
             }
+            Self::Incompatible(reason) => f.write_str(reason),
             Self::Io(error) => write!(f, "{error}"),
         }
     }
@@ -290,7 +353,10 @@ impl fmt::Display for Error {
 
 #[cfg(test)]
 mod tests {
-    use rtbgen::{Consent, DegradeRate, DeprecatedFields, Privacy, Profile, SpecVersion};
+    use rtbgen::{
+        BidsPerSeat, Consent, DegradeRate, DeprecatedFields, Nbr, Privacy, Profile,
+        ResponseProfile, SeatCount, SpecVersion,
+    };
 
     use super::{Command, Error};
 
@@ -435,6 +501,52 @@ mod tests {
             parse_command(&["corpus", "--write", "--verify"]),
             Err(Error::ConflictingModes)
         ));
+    }
+
+    #[test]
+    fn the_response_flags_are_parsed() {
+        let command = parse_command(&[
+            "--respond",
+            "deal_bid",
+            "--seats",
+            "3",
+            "--bids-per-seat",
+            "2",
+            "--price",
+            "2.5",
+            "--nbr",
+            "known_spider",
+            "--response-degrade",
+            "50%",
+        ])
+        .ok();
+
+        assert!(matches!(
+            command,
+            Some(Command::Generate(generate))
+                if generate.respond == Some(ResponseProfile::DealBid)
+                    && generate.seats.map(SeatCount::count) == Some(3)
+                    && generate.bids_per_seat.map(BidsPerSeat::count) == Some(2)
+                    && generate.price.is_some()
+                    && generate.nbr == Some(Nbr::KNOWN_SPIDER)
+                    && generate.response_degrade.map(DegradeRate::basis_points) == Some(5_000)
+        ));
+    }
+
+    #[test]
+    fn bad_response_values_are_rejected() {
+        for value in ["BannerBid", "banner-bid", "unknown", ""] {
+            assert!(
+                matches!(parse_command(&["--respond", value]), Err(Error::InvalidValue { .. })),
+                "{value:?} was accepted as a response profile"
+            );
+        }
+        for value in ["spider", "0", "unknown "] {
+            assert!(
+                matches!(parse_command(&["--nbr", value]), Err(Error::InvalidValue { .. })),
+                "{value:?} was accepted as an nbr reason"
+            );
+        }
     }
 
     #[test]

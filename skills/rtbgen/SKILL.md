@@ -22,6 +22,26 @@ let req = Request::builder(Profile::AppRewarded)
 let json: String = req.to_json_string();
 ```
 
+For a bid response, start from the request (never hand-write the response):
+
+```rust
+use rtbgen::{Profile, Request, ResponseProfile, Seed};
+
+let request = Request::builder(Profile::PmpDeals).seed(Seed::new(42)).build();
+let response = request
+    .respond(ResponseProfile::DealBid, Seed::new(42))
+    .expect("a deal bid answers a deal request")
+    .build();
+let json: String = response.to_json_string();
+```
+
+`pair(Profile, ResponseProfile, Seed)` builds both from one seed. `NoBid` fits every request;
+the other profiles return `IncompatibleResponse` when the request cannot carry them. Knobs:
+`.seats(SeatCount::new(2))`, `.bids_per_seat(BidsPerSeat::new(2))`,
+`.price(Price::cpm(2.50))`, `.no_bid_reason(Nbr::KNOWN_SPIDER)` and `.degrade(...)`.
+The response entropy stream is derived from the seed, so generating a response does not change
+the request bytes.
+
 ## Rules
 
 - Pick the profile that matches the feature under test, not the simplest one.
@@ -46,6 +66,8 @@ let json: String = req.to_json_string();
   OpenRTB violation per mutated request, still valid JSON. `percent(0)` is off and
   `percent(100)` always mutates; `request.mutation()` names the defect.
 - Do not use `degrade` for a valid fixture: the default output is already valid.
+- For a response test, keep the same seed for the request and the response (`pair` does this):
+  every `impid`, `dealid` and `cur` is checked against the request.
 - The output is byte-stable: do not sort keys, do not post-process it.
 - For a load test, use the CLI (`rtbgen --count 10000 --out ./requests/`), not a loop in the
   test: `--count` increments the seed for each request.
@@ -57,9 +79,9 @@ let json: String = req.to_json_string();
   rate, so some inputs carry one deliberate violation.
 - Property tests: enable the `proptest` feature and use `rtbgen::proptest::request()`; it shrinks
   on the seed and the typed knobs, not on raw bytes.
-- Serialization: enable the `serde` feature and use `serde_json::to_string(&request)`; it is
-  byte-identical to `request.to_json_string()`. The adapter targets `serde_json`; other
-  serializers are not supported.
+- Serialization: enable the `serde` feature and use `serde_json::to_string(&request)` or
+  `serde_json::to_string(&response)`; it is byte-identical to `to_json_string()`. The adapter
+  targets `serde_json`; other serializers are not supported.
 - A request built from `arbitrary`, `from_entropy` or a custom source has no seed:
   `request.seed()` returns `None`. Keep a `Seed` when you need exact reproduction.
 

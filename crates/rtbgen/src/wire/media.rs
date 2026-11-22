@@ -48,6 +48,16 @@ setters!(Banner {
 });
 
 impl Banner {
+    /// Returns the banner width, when the profile set one.
+    pub(crate) const fn w(&self) -> Option<i32> {
+        self.w
+    }
+
+    /// Returns the banner height, when the profile set one.
+    pub(crate) const fn h(&self) -> Option<i32> {
+        self.h
+    }
+
     pub(crate) fn write<W: fmt::Write>(&self, f: &mut Object<'_, W>) -> fmt::Result {
         option_number(f, "w", self.w)?;
         option_number(f, "h", self.h)?;
@@ -174,6 +184,16 @@ impl Video {
     /// Returns the legacy 2.5 placement, when the profile set one.
     pub(crate) const fn placement(&self) -> Option<Placement> {
         self.placement
+    }
+
+    /// Returns the video width, when the profile set one.
+    pub(crate) const fn w(&self) -> Option<u32> {
+        self.w
+    }
+
+    /// Returns the video height, when the profile set one.
+    pub(crate) const fn h(&self) -> Option<u32> {
+        self.h
     }
 
     pub(crate) fn write<W: fmt::Write>(

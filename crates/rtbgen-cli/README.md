@@ -19,13 +19,19 @@ rtbgen --profile app_rewarded --seed 42 --count 10000 --out ./requests/
 rtbgen --profile site_display --seed 42 --count 100 --degrade 5% --out ./malformed/
 rtbgen --profile site_video --spec 2.5 --privacy gdpr_granted
 rtbgen --profile pmp_deals --seed 7 --deals 3 --floor 1.50 --currency EUR
+rtbgen --profile pmp_deals --seed 42 --respond deal_bid --out ./pairs/
+rtbgen --profile site_display --seed 42 --respond banner_bid --seats 2 --bids-per-seat 2
 rtbgen --list-profiles
 rtbgen corpus --verify
 ```
 
 `rtbgen --help` lists every flag: profile and revision, seed and count, impression and deal
 counts, floor and currency, the privacy scenario, the degrade rate, the deprecated-field policy,
-and `--out` for a directory of `request-NNNNNN.json` files.
+`--out` for a directory of `request-NNNNNN.json` files, and the response flags `--respond`,
+`--seats`, `--bids-per-seat`, `--price`, `--nbr` and `--response-degrade`.
+
+`--respond` writes `response-NNNNNN.json` next to each request, or a second line on stdout.
+`--list-profiles` prints the kind of every request and response profile.
 
 `--count` increments the seed for each request, so one seed reproduces the whole series.
 `corpus --verify` regenerates the golden corpus in memory and compares it byte for byte;

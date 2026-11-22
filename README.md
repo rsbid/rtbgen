@@ -43,6 +43,8 @@ golden corpus. Every knob is a typed value, so `build()` cannot fail.
 | Property tests that shrink | the `proptest` feature, then `rtbgen::proptest::request()` |
 | Serializing through `serde` | the `serde` feature, then `serde_json::to_string(&request)` |
 | Your own deterministic source | `Request::from_entropy(profile, spec, &mut source)` |
+| A bid response for a request | `request.respond(ResponseProfile::DealBid, Seed::new(7))?.build()` |
+| A request and a response from one seed | `pair(Profile::PmpDeals, ResponseProfile::DealBid, Seed::new(42))?` |
 
 ## Profiles
 
@@ -66,6 +68,47 @@ an OpenRTB 2.6 video impression carries `imp.video.plcmt`, not the deprecated
 `imp.video.placement`. Add `.deprecated_fields(DeprecatedFields::Include)` to emit the legacy
 field next to its replacement, or pass `--include-deprecated` to the CLI. OpenRTB 2.5 has no
 deprecated field in the model, so the policy does not change its bytes.
+
+## Bid responses
+
+A response is a function of a request, not a standalone document: its `id`, `impid`, `dealid`,
+`cur`, `mtype` and dimensions are copied from the request, so it cannot name an impression or a
+deal the request does not contain.
+
+```rust
+use rtbgen::{Profile, Request, ResponseProfile, Seed};
+
+let request = Request::builder(Profile::PmpDeals).seed(Seed::new(42)).build();
+let response = request
+    .respond(ResponseProfile::DealBid, Seed::new(42))?
+    .build();
+
+let json: String = response.to_json_string();
+```
+
+`pair(Profile, ResponseProfile, Seed)` builds both from one seed. The response has its own
+entropy stream derived from the seed, so generating one never shifts a request byte.
+`ResponseProfile::NoBid` fits every request and writes `nbr`; the other profiles return
+`IncompatibleResponse` when the request cannot carry them, for example `VideoBid` on a
+banner-only request. Knobs: `.seats(SeatCount::new(2))`, `.bids_per_seat(BidsPerSeat::new(2))`,
+`.price(Price::cpm(2.50))`, `.no_bid_reason(Nbr::KNOWN_SPIDER)` and
+`.degrade(DegradeRate::percent(5))`.
+
+| Response profile | Requires | Writes |
+|---|---|---|
+| `BannerBid` | a banner impression | `mtype=1`, an HTML `adm` |
+| `VideoBid` | a video impression | `mtype=2`, a VAST stub `adm` |
+| `NativeBid` | a native impression | `mtype=4`, a native JSON `adm` |
+| `DealBid` | a `pmp` with deals | `dealid`, the deal media |
+| `MultiSeat` | at least two impressions | bids split across seats |
+| `NoBid` | any request | `nbr`, no `seatbid` |
+| `MaximalResponse` | any request | every field the revision allows |
+
+`ResponseMutation` is the response-side `degrade` set: a price as a string or negative, an
+`impid` or `dealid` outside the request, a currency the request does not advertise, a mismatched
+`mtype`, a missing `adm`, duplicate bid ids, `nbr` beside `seatbid`, a width not from the request
+and an invalid `nurl`. It is separate from the request `Mutation` so the request mutation
+selection does not change.
 
 ## Privacy
 
@@ -233,7 +276,7 @@ rtbgen = { version = "0.1", features = ["arbitrary", "proptest", "serde"] }
 |---|---|
 | `arbitrary` | `arbitrary::Arbitrary for Request`: every byte slice becomes one valid request |
 | `proptest` | `rtbgen::proptest::request()`: a strategy that shrinks on the typed knobs |
-| `serde` | `serde::Serialize for Request` for `serde_json`: `to_string` equals `to_json_string`; other formats are not supported |
+| `serde` | `serde::Serialize for Request` and `for Response` for `serde_json`: `to_string` equals `to_json_string`; other formats are not supported |
 
 ## Command line
 
@@ -242,18 +285,22 @@ rtbgen --profile app_rewarded --seed 42 --count 10000 --out ./requests/
 rtbgen --profile pmp_deals --spec 2.5 --seed 42
 rtbgen --profile site_display --seed 42 --count 100 --degrade 5% --out ./malformed/
 rtbgen --profile site_video --seed 42 --include-deprecated
+rtbgen --profile pmp_deals --seed 42 --respond deal_bid --out ./pairs/
+rtbgen --profile site_display --seed 42 --respond banner_bid --seats 2 --bids-per-seat 2
 rtbgen --list-profiles
 rtbgen corpus --verify
 ```
 
 `--count` increments the seed for each request, so one seed still reproduces the whole series.
-`--out` writes `request-NNNNNN.json` files; without it the requests go to stdout.
+`--out` writes `request-NNNNNN.json` files (and `response-NNNNNN.json` with `--respond`); without
+it the documents go to stdout, one per line. `--list-profiles` prints the kind of every request
+and response profile.
 
 ## Roadmap
 
-0.1.0 is the first public release: the profiles above, the `degrade` knob, the privacy scenarios
-and the adapters, over a wire format that tracks OpenRTB 2.6-202611 and the code lists verified
-by the parser matrix.
+0.1.0 is the first public release: the request profiles, the `degrade` knob, the privacy
+scenarios and the adapters, over a wire format that tracks OpenRTB 2.6-202611 and the code lists
+verified by the parser matrix. The next release adds bid responses and native placements.
 
 After a period without behaviour changes, 1.0 freezes the API and the bytes. `corpus/v1` is the
 published byte contract: it covers every `(spec, profile, seed, knobs)` tuple a profile can

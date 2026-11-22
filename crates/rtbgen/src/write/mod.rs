@@ -10,12 +10,21 @@ use crate::currency::Currency;
 use crate::money::Money;
 use crate::raw::RawJson;
 use crate::version::SpecVersion;
-use crate::wire::RequestModel;
+use crate::wire::{RequestModel, ResponseModel};
 
 /// Writes the complete bid request.
 pub(crate) fn request<W: fmt::Write>(
     out: &mut W,
     model: &RequestModel,
+    spec: SpecVersion,
+) -> fmt::Result {
+    model.write(out, spec)
+}
+
+/// Writes the complete bid response.
+pub(crate) fn response<W: fmt::Write>(
+    out: &mut W,
+    model: &ResponseModel,
     spec: SpecVersion,
 ) -> fmt::Result {
     model.write(out, spec)

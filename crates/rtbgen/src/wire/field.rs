@@ -126,6 +126,14 @@ impl Currencies {
         Self::Codes(values)
     }
 
+    /// Returns the advertised codes, when the field holds the valid shape.
+    pub(crate) const fn advertised(self) -> Option<&'static [Currency]> {
+        match self {
+            Self::Codes(values) => Some(values),
+            Self::Empty | Self::Text(_) | Self::Raw(_) => None,
+        }
+    }
+
     /// Writes the key and its value, omitting an empty list.
     pub(crate) fn write_field<W: fmt::Write>(
         &self,

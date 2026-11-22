@@ -1,0 +1,254 @@
+//! Bid response invariants: consistency with the request and response-only
+//! fields.
+
+#![expect(clippy::expect_used, reason = "in tests a panic = a failed test")]
+
+use rtbgen::{
+    BidsPerSeat, DegradeRate, Price, Profile, Request, ResponseProfile, SeatCount, Seed,
+    SpecVersion,
+};
+use serde_json::Value;
+
+fn request(profile: Profile, spec: SpecVersion, seed: u64) -> Request {
+    Request::builder(profile).seed(Seed::new(seed)).spec(spec).build()
+}
+
+fn parse(request: &Request) -> Value {
+    serde_json::from_str(&request.to_json_string()).expect("a request is valid JSON")
+}
+
+fn parse_response(response: &rtbgen::Response) -> Value {
+    serde_json::from_str(&response.to_json_string()).expect("a response is valid JSON")
+}
+
+fn imp_ids(request: &Value) -> Vec<String> {
+    request
+        .pointer("/imp")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|imp| imp.pointer("/id").and_then(Value::as_str))
+        .map(str::to_owned)
+        .collect()
+}
+
+fn deal_ids(request: &Value) -> Vec<String> {
+    request
+        .pointer("/imp")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .flat_map(|imp| {
+            imp.pointer("/pmp/deals")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|deal| deal.pointer("/id").and_then(Value::as_str))
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+fn media_types_of(imp: &Value) -> Vec<u64> {
+    let mut types = Vec::new();
+    if imp.get("banner").is_some() {
+        types.push(1);
+    }
+    if imp.get("video").is_some() {
+        types.push(2);
+    }
+    if imp.get("audio").is_some() {
+        types.push(3);
+    }
+    if imp.get("native").is_some() {
+        types.push(4);
+    }
+    types
+}
+
+fn imp_of<'value>(request: &'value Value, impid: &str) -> Option<&'value Value> {
+    request
+        .pointer("/imp")
+        .and_then(Value::as_array)?
+        .iter()
+        .find(|imp| imp.pointer("/id").and_then(Value::as_str) == Some(impid))
+}
+
+fn bids(response: &Value) -> Vec<&Value> {
+    response
+        .pointer("/seatbid")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .flat_map(|seat| {
+            seat.pointer("/bid").and_then(Value::as_array).into_iter().flatten().collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+fn assert_consistent(request: &Value, response: &Value, spec: SpecVersion) {
+    assert_eq!(response.pointer("/id"), request.pointer("/id"), "the response id differs");
+
+    let imps = imp_ids(request);
+    let deals = deal_ids(request);
+    let mut bid_ids = Vec::new();
+    let mut saw_bid = false;
+
+    for bid in bids(response) {
+        saw_bid = true;
+        assert_bid(bid, request, &imps, &deals, &mut bid_ids, spec);
+    }
+
+    assert_response_shape(response, request, saw_bid);
+}
+
+#[expect(clippy::too_many_arguments, reason = "the helper binds the request invariants")]
+fn assert_bid<'value>(
+    bid: &'value Value,
+    request: &Value,
+    imps: &[String],
+    deals: &[String],
+    bid_ids: &mut Vec<&'value str>,
+    spec: SpecVersion,
+) {
+    let impid = bid.pointer("/impid").and_then(Value::as_str).expect("bid.impid");
+    assert!(imps.iter().any(|id| id == impid), "bid.impid {impid} is not in the request");
+
+    if let Some(dealid) = bid.pointer("/dealid").and_then(Value::as_str) {
+        assert!(deals.iter().any(|id| id == dealid), "bid.dealid {dealid} is not in the request");
+    }
+
+    let bid_id = bid.pointer("/id").and_then(Value::as_str).expect("bid.id");
+    assert!(!bid_ids.contains(&bid_id), "duplicate bid.id {bid_id}");
+    bid_ids.push(bid_id);
+
+    let price = bid.pointer("/price").and_then(Value::as_f64).expect("a numeric price");
+    assert!(price >= 0.0_f64, "a negative price");
+
+    let adm = bid.pointer("/adm").and_then(Value::as_str).expect("bid.adm");
+    if bid.pointer("/mtype").and_then(Value::as_u64) == Some(4) {
+        let native: Value = serde_json::from_str(adm).expect("a native adm is JSON");
+        assert!(native.is_object(), "a native adm is a JSON object");
+    }
+
+    assert_media_type(bid, request, impid, spec);
+}
+
+fn assert_media_type(bid: &Value, request: &Value, impid: &str, spec: SpecVersion) {
+    if spec == SpecVersion::V26 {
+        let mtype = bid.pointer("/mtype").and_then(Value::as_u64).expect("mtype under 2.6");
+        let imp = imp_of(request, impid).expect("the bid impression exists");
+        assert!(
+            media_types_of(imp).contains(&mtype),
+            "mtype {mtype} does not match the impression"
+        );
+    } else {
+        assert!(bid.get("mtype").is_none(), "mtype must not be written under 2.5");
+        assert!(bid.get("dur").is_none(), "dur must not be written under 2.5");
+        assert!(bid.get("slotinpod").is_none(), "slotinpod must not be written under 2.5");
+    }
+}
+
+fn assert_response_shape(response: &Value, request: &Value, saw_bid: bool) {
+    if saw_bid {
+        assert!(response.get("nbr").is_none(), "nbr must not coexist with seatbid");
+        let cur = response.pointer("/cur").and_then(Value::as_str).expect("response.cur");
+        match request.pointer("/cur").and_then(Value::as_array) {
+            Some(codes) => assert!(
+                codes.iter().any(|code| code.as_str() == Some(cur)),
+                "response.cur {cur} is not advertised by the request"
+            ),
+            None => assert_eq!(cur, "USD", "a request without cur allows only USD"),
+        }
+    } else {
+        assert!(response.get("nbr").is_some(), "a no-bid response needs nbr");
+        assert!(response.get("seatbid").is_none(), "a no-bid response must not carry seatbid");
+    }
+}
+
+#[test]
+fn every_compatible_pair_is_consistent() {
+    for profile in Profile::ALL {
+        for spec in SpecVersion::ALL {
+            check_profile(profile, spec);
+        }
+    }
+}
+
+fn check_profile(profile: Profile, spec: SpecVersion) {
+    let request = request(profile, spec, 7);
+    let request_json = parse(&request);
+
+    for response_profile in ResponseProfile::ALL {
+        if let Ok(builder) = request.respond(response_profile, Seed::new(11)) {
+            let response_json = parse_response(&builder.build());
+            assert_consistent(&request_json, &response_json, spec);
+        }
+    }
+}
+
+#[test]
+fn generating_a_response_does_not_change_the_request() {
+    for profile in Profile::ALL {
+        for spec in SpecVersion::ALL {
+            let request = request(profile, spec, 5);
+            let before = request.to_json_string();
+            if let Ok(builder) = request.respond(ResponseProfile::NoBid, Seed::new(9)) {
+                let _response = builder.build();
+            }
+            let after = request.to_json_string();
+
+            assert_eq!(before, after, "the response changed the request bytes");
+        }
+    }
+}
+
+#[test]
+fn the_response_knobs_reach_the_response() {
+    let request = request(Profile::MultiImp, SpecVersion::V26, 9);
+    let response = request
+        .respond(ResponseProfile::MultiSeat, Seed::new(9))
+        .expect("multi-imp can carry multi-seat")
+        .seats(SeatCount::new(2))
+        .bids_per_seat(BidsPerSeat::new(2))
+        .price(Price::cpm(2.5))
+        .build();
+    let json = parse_response(&response);
+
+    for bid in bids(&json) {
+        assert_eq!(bid.pointer("/price").and_then(Value::as_f64), Some(2.5_f64));
+    }
+}
+
+#[test]
+fn a_no_bid_reason_is_written() {
+    let request = request(Profile::Sparse, SpecVersion::V26, 0);
+    let response = request
+        .respond(ResponseProfile::NoBid, Seed::new(0))
+        .expect("no-bid fits every request")
+        .no_bid_reason(rtbgen::Nbr::KNOWN_SPIDER)
+        .build();
+    let json = parse_response(&response);
+
+    assert_eq!(json.pointer("/nbr").and_then(Value::as_u64), Some(3));
+    assert!(json.get("seatbid").is_none());
+}
+
+#[test]
+fn degrade_zero_is_identical_to_no_knob() {
+    let request = request(Profile::SiteDisplay, SpecVersion::V26, 1);
+    let plain = request
+        .respond(ResponseProfile::BannerBid, Seed::new(2))
+        .expect("banner fits")
+        .build()
+        .to_json_string();
+    let zero = request
+        .respond(ResponseProfile::BannerBid, Seed::new(2))
+        .expect("banner fits")
+        .degrade(DegradeRate::percent(0))
+        .build()
+        .to_json_string();
+
+    assert_eq!(plain, zero);
+}

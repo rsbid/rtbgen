@@ -47,6 +47,15 @@ setters!(RequestModel {
 });
 
 impl RequestModel {
+    pub(crate) const fn id(&self) -> WireId<RequestId> {
+        self.id
+    }
+
+    /// Returns the currencies the request advertises, when it has the valid shape.
+    pub(crate) const fn currencies(&self) -> Option<&'static [Currency]> {
+        self.cur.advertised()
+    }
+
     pub(crate) const fn impressions(&self) -> &ImpList {
         &self.imp
     }

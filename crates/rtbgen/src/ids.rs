@@ -56,6 +56,34 @@ impl RequestId {
 }
 
 id_type!(
+    /// The id of a bid, formatted as `bid-` plus the value.
+    BidId,
+    "bid-{}"
+);
+
+impl BidId {
+    /// Wraps a numeric bid id.
+    #[must_use]
+    pub(crate) const fn new(value: u64) -> Self {
+        Self(value)
+    }
+}
+
+id_type!(
+    /// The id of a bid seat, formatted as `seat-` plus the value.
+    SeatId,
+    "seat-{}"
+);
+
+impl SeatId {
+    /// Wraps a numeric seat id.
+    #[must_use]
+    pub(crate) const fn new(value: u64) -> Self {
+        Self(value)
+    }
+}
+
+id_type!(
     /// The id of one impression, written as its decimal value.
     ImpId,
     "{}"
@@ -182,7 +210,8 @@ mod tests {
     use std::string::ToString;
 
     use super::{
-        AppId, BannerId, BuyerUserId, DealId, ImpId, PublisherId, RequestId, SiteId, UserId,
+        AppId, BannerId, BidId, BuyerUserId, DealId, ImpId, PublisherId, RequestId, SeatId, SiteId,
+        UserId,
     };
     use crate::rng::BytesEntropy;
     use crate::seed::Seed;
@@ -201,6 +230,8 @@ mod tests {
         let cases = [
             (RequestId::from_seed(Seed::new(42)).to_string(), "req-000042"),
             (RequestId::from_seed(Seed::new(u64::MAX)).to_string(), "req-18446744073709551615"),
+            (BidId::new(1).to_string(), "bid-1"),
+            (SeatId::new(2).to_string(), "seat-2"),
             (ImpId::new(7).to_string(), "7"),
             (DealId::new(1).to_string(), "deal-1"),
             (BannerId::new(7).to_string(), "b7"),

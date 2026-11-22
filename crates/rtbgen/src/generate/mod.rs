@@ -14,6 +14,7 @@ mod multi_imp;
 mod parts;
 mod pmp_deals;
 mod privacy;
+mod response;
 mod site_display;
 mod site_native;
 mod site_video;
@@ -31,6 +32,10 @@ use crate::rng::{Entropy, RngEntropy};
 use crate::seed::Seed;
 use crate::version::SpecVersion;
 use crate::wire::RequestModel;
+
+pub(crate) use response::{
+    GeneratedResponse, ResponseConfig, build as build_response, incompatible_reason,
+};
 
 /// The resolved builder configuration.
 #[derive(Clone, Copy, Debug)]

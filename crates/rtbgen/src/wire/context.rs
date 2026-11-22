@@ -29,6 +29,11 @@ impl Pmp {
         Self { private_auction: Some(private_auction), deals: *deals, ext: None }
     }
 
+    /// Returns the deals of this marketplace.
+    pub(crate) const fn deals(&self) -> &DealList {
+        &self.deals
+    }
+
     pub(crate) fn write<W: fmt::Write>(&self, f: &mut Object<'_, W>) -> fmt::Result {
         option_number(f, "private_auction", self.private_auction)?;
         self.deals.write(f, "deals")?;
@@ -71,6 +76,16 @@ impl Deal {
             wadomain: &[],
             ext: None,
         }
+    }
+
+    /// Returns the deal id.
+    pub(crate) const fn id(&self) -> DealId {
+        self.id
+    }
+
+    /// Returns the deal floor, when the deal has one.
+    pub(crate) const fn bidfloor(&self) -> Option<Money> {
+        self.bidfloor
     }
 
     fn write<W: fmt::Write>(&self, f: &mut Object<'_, W>) -> fmt::Result {
@@ -118,9 +133,17 @@ impl Default for DealList {
 }
 
 impl DealList {
-    #[cfg(test)]
+    /// Returns the number of deals.
     pub(crate) const fn count(&self) -> u8 {
         self.len
+    }
+
+    /// Returns the first deal, when the marketplace has one.
+    pub(crate) const fn first(&self) -> Option<&Deal> {
+        if self.len == 0 {
+            return None;
+        }
+        self.items.first()
     }
 
     pub(crate) fn push(&mut self, deal: &Deal) {

@@ -12,8 +12,20 @@ use serde::ser::{Error as _, Serialize, Serializer};
 use serde_json::value::RawValue;
 
 use crate::request::Request;
+use crate::response::Response;
 
 impl Serialize for Request {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        let raw = RawValue::from_string(self.to_json_string()).map_err(S::Error::custom)?;
+
+        raw.serialize(serializer)
+    }
+}
+
+impl Serialize for Response {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: Serializer,

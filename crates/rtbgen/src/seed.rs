@@ -25,6 +25,16 @@ impl Seed {
     pub fn advance(self, steps: u32) -> Self {
         Self(self.0.wrapping_add(u64::from(steps)))
     }
+
+    /// Derives the entropy stream of bid responses from the request seed.
+    ///
+    /// The domain separation is frozen: adding responses must not shift a
+    /// single byte of the request generated from the same seed.
+    #[must_use]
+    pub(crate) const fn response(self) -> Self {
+        let mut state = self.0 ^ 0x7274_6267_656e_5253;
+        Self(crate::rng::splitmix64(&mut state))
+    }
 }
 
 #[cfg(test)]

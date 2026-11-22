@@ -1,3 +1,4 @@
+use crate::cpm::Cpm;
 use crate::currency::Currency;
 use crate::money::Money;
 
@@ -7,33 +8,32 @@ use crate::money::Money;
 /// impression of the request, whatever the profile chose on its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Floor {
-    money: Money,
+    cpm: Cpm,
     currency: Currency,
 }
 
 impl Floor {
     /// Builds a floor from a CPM amount and its currency.
     ///
-    /// This is the only `f64` in the public API, and it is a parse point: the
-    /// amount is converted to the fixed 10⁻⁴ scale immediately and never
-    /// reaches the wire model as a float. `NaN`, negative and non-finite values
-    /// become `0`, and amounts above one million CPM clamp to the maximum; the
-    /// result is rounded half up.
+    /// The amount goes through [`Cpm::new`], the shared parse point: `NaN`
+    /// and negative values become `0`, positive infinity and amounts above one
+    /// million CPM clamp to the maximum, and the result is rounded half up. No
+    /// float reaches the wire model.
     #[must_use]
     pub fn cpm(cpm: f64, currency: Currency) -> Self {
-        Self { money: Money::from_cpm(cpm), currency }
+        Self { cpm: Cpm::new(cpm), currency }
     }
 
     /// Builds a floor from the fixed-scale representation, for the corpus.
     #[must_use]
     pub(crate) const fn from_scaled(scaled: i64, currency: Currency) -> Self {
-        Self { money: Money::from_scaled(scaled), currency }
+        Self { cpm: Cpm::from_scaled(scaled), currency }
     }
 
     /// Returns the fixed-scale amount.
     #[must_use]
     pub(crate) const fn money(self) -> Money {
-        self.money
+        self.cpm.money()
     }
 
     /// Returns the currency.

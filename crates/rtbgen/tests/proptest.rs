@@ -33,6 +33,18 @@ proptest! {
             prop_assert!(value.pointer("/regs/gdpr").is_none(), "2.5 has no gdpr field");
         }
     }
+
+    #[test]
+    fn every_generated_pair_is_consistent((request, response) in rtbgen::proptest::pair()) {
+        let request_json: serde_json::Value = serde_json::from_str(&request.to_json_string())
+            .expect("a generated request is valid JSON");
+        let response_json: serde_json::Value = serde_json::from_str(&response.to_json_string())
+            .expect("a generated response is valid JSON");
+
+        prop_assert_eq!(request_json.pointer("/id"), response_json.pointer("/id"));
+        prop_assert_eq!(response.spec(), request.spec());
+        prop_assert_eq!(response.request_profile(), request.profile());
+    }
 }
 
 #[cfg(feature = "serde")]

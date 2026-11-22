@@ -10,11 +10,14 @@
 //! needs it; an unused constant would be dead code.
 
 mod auction;
+mod bid;
 mod context;
 mod media;
 mod target;
 
 pub(crate) use auction::{AuctionType, DealAuctionType};
+pub(crate) use bid::{CreativeAttribute, MType, QagMediaRating, SlotInPod};
+pub use bid::{Nbr, UnknownNbr};
 pub(crate) use context::{FinalDecision, GppSectionId, SsaiMode, SupplyChainComplete};
 pub(crate) use media::{
     ApiFramework, BlockedBannerType, BlockedCreativeAttribute, CompanionType, DeliveryMethod,

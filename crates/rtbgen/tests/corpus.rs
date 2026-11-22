@@ -6,7 +6,9 @@ use std::fs;
 use std::path::Path;
 
 use rtbgen::corpus::{self, CorpusEntry};
-use rtbgen::{DegradeRate, DeprecatedFields, Mutation, Privacy, Profile, Seed, SpecVersion};
+use rtbgen::{
+    DegradeRate, DeprecatedFields, Mutation, Privacy, Profile, ResponseProfile, Seed, SpecVersion,
+};
 use serde_json::Value;
 
 #[test]
@@ -19,6 +21,18 @@ fn corpus_matches_generator() {
         assert_eq!(actual, expected, "{} differs from the generator", entry.name());
 
         let value: Value = serde_json::from_str(&actual).expect("a corpus file is valid JSON");
+        assert!(value.pointer("/id").is_some(), "{} has no id", entry.name());
+    }
+
+    for entry in corpus::RESPONSES {
+        let path = path_of_response(entry);
+        let expected = fs::read_to_string(&path).expect("the response corpus file exists");
+        let response = entry.try_response().expect("a corpus response is compatible");
+        let actual = response.to_json_string();
+
+        assert_eq!(actual, expected, "{} differs from the generator", entry.name());
+
+        let value: Value = serde_json::from_str(&actual).expect("a response file is valid JSON");
         assert!(value.pointer("/id").is_some(), "{} has no id", entry.name());
     }
 }
@@ -74,17 +88,26 @@ fn the_corpus_directory_has_no_orphans() {
         }
     }
 
-    assert_eq!(files.len(), corpus::ALL.len(), "an orphaned fixture exists");
+    assert_eq!(
+        files.len(),
+        corpus::ALL.len() + corpus::RESPONSES.len(),
+        "an orphaned fixture exists"
+    );
 
     for name in &files {
         assert!(
-            corpus::ALL.iter().any(|entry| entry.name() == name),
-            "{name}.json is not listed in corpus::ALL"
+            corpus::ALL.iter().any(|entry| entry.name() == name)
+                || corpus::RESPONSES.iter().any(|entry| entry.name() == name),
+            "{name}.json is not listed in the corpus"
         );
     }
 }
 
 fn path_of(entry: CorpusEntry) -> std::path::PathBuf {
+    Path::new(corpus::DIR).join(std::format!("{}.json", entry.name()))
+}
+
+fn path_of_response(entry: &corpus::ResponseEntry) -> std::path::PathBuf {
     Path::new(corpus::DIR).join(std::format!("{}.json", entry.name()))
 }
 
@@ -107,6 +130,7 @@ fn parse_manifest() -> Vec<Listed> {
         .expect("the corpus manifest exists");
     let mut listed = Vec::new();
     let mut current: Option<Listed> = None;
+    let mut in_response = false;
 
     for line in text.lines() {
         let line = line.trim();
@@ -117,6 +141,7 @@ fn parse_manifest() -> Vec<Listed> {
             if let Some(entry) = current.take() {
                 listed.push(entry);
             }
+            in_response = false;
             current = Some(Listed {
                 name: String::new(),
                 spec: String::new(),
@@ -128,6 +153,16 @@ fn parse_manifest() -> Vec<Listed> {
                 degrade: None,
                 mutation: None,
             });
+            continue;
+        }
+        if line == "[[response]]" {
+            if let Some(entry) = current.take() {
+                listed.push(entry);
+            }
+            in_response = true;
+            continue;
+        }
+        if in_response {
             continue;
         }
 
@@ -175,6 +210,32 @@ fn every_spec_version_and_profile_has_a_golden() {
                 "{profile} has no {spec} golden"
             );
         }
+    }
+}
+
+#[test]
+fn every_response_profile_and_spec_has_a_golden() {
+    for profile in ResponseProfile::ALL {
+        for spec in SpecVersion::ALL {
+            assert!(
+                corpus::RESPONSES
+                    .iter()
+                    .any(|entry| { entry.profile() == profile && entry.request().spec() == spec }),
+                "{profile} has no {spec} response golden"
+            );
+        }
+    }
+}
+
+#[test]
+fn every_response_entry_names_an_existing_request() {
+    for entry in corpus::RESPONSES {
+        assert!(
+            corpus::ALL.iter().any(|request| request.name() == entry.request().name()),
+            "{} names a request that is not in the corpus",
+            entry.name()
+        );
+        assert!(entry.try_response().is_ok(), "{} is incompatible", entry.name());
     }
 }
 

@@ -77,6 +77,18 @@ impl Money {
     pub(crate) const fn scaled(self) -> i64 {
         self.0
     }
+
+    /// Returns the larger of two amounts.
+    #[must_use]
+    pub(crate) const fn max(self, other: Self) -> Self {
+        if self.0 >= other.0 { self } else { other }
+    }
+
+    /// Adds two amounts, saturating at the integer bounds.
+    #[must_use]
+    pub(crate) const fn saturating_add(self, other: Self) -> Self {
+        Self(self.0.saturating_add(other.0))
+    }
 }
 
 impl fmt::Display for Money {
