@@ -8,17 +8,31 @@ use core::fmt;
 /// values are the `OpenRTB` 2.6 ones; a parser must reject a value it does not
 /// know, which is why the deliberately invalid values live in `degrade`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Nbr(u16);
+pub struct Nbr(Reason);
+
+/// The closed set of `nbr` reasons.
+///
+/// `Nbr` is a newtype over this enum rather than a bare number: a value the
+/// crate cannot name does not exist, so [`Nbr::name`] needs no wildcard arm.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Reason {
+    /// `0`: unknown error.
+    Unknown,
+    /// `2`: invalid request.
+    InvalidRequest,
+    /// `3`: known web spider.
+    KnownSpider,
+}
 
 impl Nbr {
     /// `0`: unknown error.
-    pub const UNKNOWN: Self = Self(0);
+    pub const UNKNOWN: Self = Self(Reason::Unknown);
 
     /// `2`: invalid request.
-    pub const INVALID_REQUEST: Self = Self(2);
+    pub const INVALID_REQUEST: Self = Self(Reason::InvalidRequest);
 
     /// `3`: known web spider.
-    pub const KNOWN_SPIDER: Self = Self(3);
+    pub const KNOWN_SPIDER: Self = Self(Reason::KnownSpider);
 
     /// Every reason this crate emits.
     pub const ALL: [Self; 3] = [Self::UNKNOWN, Self::INVALID_REQUEST, Self::KNOWN_SPIDER];
@@ -27,10 +41,18 @@ impl Nbr {
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self.0 {
-            0 => "unknown",
-            2 => "invalid_request",
-            3 => "known_spider",
-            _ => "exchange_specific",
+            Reason::Unknown => "unknown",
+            Reason::InvalidRequest => "invalid_request",
+            Reason::KnownSpider => "known_spider",
+        }
+    }
+
+    /// The `OpenRTB` wire code of the reason.
+    const fn code(self) -> u16 {
+        match self.0 {
+            Reason::Unknown => 0,
+            Reason::InvalidRequest => 2,
+            Reason::KnownSpider => 3,
         }
     }
 
@@ -68,7 +90,7 @@ impl core::error::Error for UnknownNbr {}
 
 impl fmt::Display for Nbr {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.0)
+        write!(f, "{}", self.code())
     }
 }
 
@@ -194,6 +216,11 @@ mod tests {
     fn every_nbr_round_trips_through_its_name_set() {
         for reason in Nbr::ALL {
             assert_ne!(reason.name(), "");
+            assert!(
+                matches!(Nbr::from_name(reason.name()), Ok(parsed) if parsed == reason),
+                "{} did not round-trip",
+                reason.name()
+            );
         }
     }
 }
