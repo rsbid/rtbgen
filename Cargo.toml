@@ -13,7 +13,7 @@ keywords = ["openrtb", "advertising", "adtech", "testing", "fuzz"]
 categories = ["development-tools::testing"]
 repository = "https://github.com/rsbid/rtbgen"
 documentation = "https://docs.rs/rtbgen"
-# Publishing stays off until the first release
+# Publishing stays off by default; every published crate opts in explicitly
 publish = false
 
 [workspace.lints.rust]
