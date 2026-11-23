@@ -6,9 +6,7 @@
 //! open, and the response entropy stream is derived from the request seed so
 //! adding responses never shifts a request byte.
 
-use crate::code::{
-    ApiFramework, BlockedCreativeAttribute, CreativeAttribute, MType, Nbr, Protocol, QagMediaRating,
-};
+use crate::code::{ApiFramework, Blocked, CreativeAttribute, MType, Nbr, Protocol, QagMediaRating};
 use crate::currency::Currency;
 use crate::degrade::{self, DegradeRate, ResponseMutation};
 use crate::deprecated::DeprecatedFields;
@@ -551,7 +549,7 @@ impl MediaKind {
 
         for choice in self.attr_choices() {
             if let Some(attr) = choice.first()
-                && !blocked.iter().any(|blocked| blocked.value() == attr.value())
+                && !blocked.iter().any(|blocked| blocked.code() == *attr)
             {
                 return choice;
             }
@@ -561,7 +559,7 @@ impl MediaKind {
     }
 
     /// Returns the block list of the media this bid answers.
-    fn battr(self, imp: &Imp) -> &'static [BlockedCreativeAttribute] {
+    fn battr(self, imp: &Imp) -> &'static [Blocked<CreativeAttribute>] {
         match self {
             Self::Banner => imp.banner().map_or(&[], Banner::battr),
             Self::Video => imp.video().map_or(&[], Video::battr),

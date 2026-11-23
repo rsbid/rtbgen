@@ -2,52 +2,21 @@
 
 use core::fmt;
 
-/// A blocked banner ad type: an element of `Banner.btype`.
+/// A banner ad type: an element of `Banner.btype`.
 ///
 /// `btype` is a blocklist: its values name the ad types the exchange refuses,
-/// not the type of the banner.
+/// not the type of the banner, so the field stores `Blocked<BannerAdType>`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct BlockedBannerType(u16);
+pub(crate) struct BannerAdType(u16);
 
-impl BlockedBannerType {
+impl BannerAdType {
     /// The `iframe` banner ad type.
     ///
     /// Emitting it in `btype` blocks `iframe` banner ads.
     pub(crate) const IFRAME: Self = Self(4);
 }
 
-impl fmt::Display for BlockedBannerType {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.0)
-    }
-}
-
-/// A blocked creative attribute: an element of `battr`.
-///
-/// Values `1..=23` come from `AdCOM`'s creative-attributes list;
-/// vendor-specific codes are `500` and greater.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct BlockedCreativeAttribute(u16);
-
-impl BlockedCreativeAttribute {
-    /// A blocked audio ad that starts playing automatically.
-    pub(crate) const AUDIO_AUTOPLAY: Self = Self(1);
-
-    /// A blocked audio ad that starts only after a user action.
-    pub(crate) const AUDIO_USER_INITIATED: Self = Self(2);
-
-    /// Returns the numeric code shared with `CreativeAttribute`.
-    ///
-    /// The block list and the positive list are distinct types so a call site
-    /// cannot mix them, but the codes come from the same `AdCOM` list. The
-    /// generator needs the comparison to pick an attribute the bid is allowed
-    /// to carry.
-    pub(crate) const fn value(self) -> u16 {
-        self.0
-    }
-}
-
-impl fmt::Display for BlockedCreativeAttribute {
+impl fmt::Display for BannerAdType {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.0)
     }

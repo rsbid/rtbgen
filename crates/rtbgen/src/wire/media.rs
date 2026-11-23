@@ -2,7 +2,7 @@ use core::fmt;
 
 use super::MAX_COMPANIONS;
 use crate::code::{
-    ApiFramework, BlockedBannerType, BlockedCreativeAttribute, CompanionType, DeliveryMethod,
+    ApiFramework, BannerAdType, Blocked, CompanionType, CreativeAttribute, DeliveryMethod,
     ExpandableDirection, FeedType, Linearity, Placement, PlacementPosition, Plcmt, Protocol,
     VcmMode, VolumeNormalization,
 };
@@ -14,6 +14,13 @@ use crate::write::{
     Object, object, option_id, option_number, option_number_array, option_raw, option_string_array,
 };
 
+/// The blocked banner ad types the maximal banner carries.
+const MAXIMAL_BTYPE: &[Blocked<BannerAdType>] = &[Blocked::new(BannerAdType::IFRAME)];
+
+/// The blocked creative attributes the maximal media fixtures carry.
+const MAXIMAL_BATTR: &[Blocked<CreativeAttribute>] =
+    &[Blocked::new(CreativeAttribute::AUDIO_AUTOPLAY)];
+
 /// A banner impression or a video companion ad.
 ///
 /// `btype` and `battr` are blocklists: they name the banner ad types and
@@ -22,8 +29,8 @@ use crate::write::{
 pub(crate) struct Banner {
     w: Option<i32>,
     h: Option<i32>,
-    btype: &'static [BlockedBannerType],
-    battr: &'static [BlockedCreativeAttribute],
+    btype: &'static [Blocked<BannerAdType>],
+    battr: &'static [Blocked<CreativeAttribute>],
     pos: Option<PlacementPosition>,
     mimes: &'static [&'static str],
     topframe: Option<Flag>,
@@ -37,8 +44,8 @@ pub(crate) struct Banner {
 setters!(Banner {
     set_w => w: Option<i32>,
     set_h => h: Option<i32>,
-    set_btype => btype: &'static [BlockedBannerType],
-    set_battr => battr: &'static [BlockedCreativeAttribute],
+    set_btype => btype: &'static [Blocked<BannerAdType>],
+    set_battr => battr: &'static [Blocked<CreativeAttribute>],
     set_pos => pos: Option<PlacementPosition>,
     set_mimes => mimes: &'static [&'static str],
     set_topframe => topframe: Option<Flag>,
@@ -64,7 +71,7 @@ impl Banner {
     }
 
     /// Returns the creative attributes the banner blocks.
-    pub(crate) const fn battr(&self) -> &'static [BlockedCreativeAttribute] {
+    pub(crate) const fn battr(&self) -> &'static [Blocked<CreativeAttribute>] {
         self.battr
     }
 
@@ -92,8 +99,8 @@ impl Banner {
         Self {
             w: Some(300),
             h: Some(250),
-            btype: &[BlockedBannerType::IFRAME],
-            battr: &[BlockedCreativeAttribute::AUDIO_AUTOPLAY],
+            btype: MAXIMAL_BTYPE,
+            battr: MAXIMAL_BATTR,
             pos: Some(PlacementPosition::ABOVE_THE_FOLD),
             mimes: &["image/jpeg"],
             topframe: Some(Flag::Yes),
@@ -165,7 +172,7 @@ pub(crate) struct Video {
     skipmin: Option<u32>,
     skipafter: Option<u32>,
     api: &'static [ApiFramework],
-    battr: &'static [BlockedCreativeAttribute],
+    battr: &'static [Blocked<CreativeAttribute>],
     delivery: &'static [DeliveryMethod],
     pos: Option<PlacementPosition>,
     companionad: BannerList,
@@ -188,7 +195,7 @@ setters!(Video {
     set_skipmin => skipmin: Option<u32>,
     set_skipafter => skipafter: Option<u32>,
     set_api => api: &'static [ApiFramework],
-    set_battr => battr: &'static [BlockedCreativeAttribute],
+    set_battr => battr: &'static [Blocked<CreativeAttribute>],
     set_delivery => delivery: &'static [DeliveryMethod],
     set_pos => pos: Option<PlacementPosition>,
     set_companionad => companionad: BannerList,
@@ -222,7 +229,7 @@ impl Video {
     }
 
     /// Returns the creative attributes the video impression blocks.
-    pub(crate) const fn battr(&self) -> &'static [BlockedCreativeAttribute] {
+    pub(crate) const fn battr(&self) -> &'static [Blocked<CreativeAttribute>] {
         self.battr
     }
 
@@ -281,7 +288,7 @@ impl Video {
             skipmin: Some(5),
             skipafter: Some(5),
             api: &[ApiFramework::VPAID_2],
-            battr: &[BlockedCreativeAttribute::AUDIO_AUTOPLAY],
+            battr: MAXIMAL_BATTR,
             delivery: &[DeliveryMethod::PROGRESSIVE],
             pos: Some(PlacementPosition::ABOVE_THE_FOLD),
             companionad,
@@ -303,7 +310,7 @@ pub(crate) struct Audio {
     stitched: Option<Flag>,
     nvol: Option<VolumeNormalization>,
     api: &'static [ApiFramework],
-    battr: &'static [BlockedCreativeAttribute],
+    battr: &'static [Blocked<CreativeAttribute>],
     delivery: &'static [DeliveryMethod],
     ext: Option<RawJson>,
 }
@@ -320,7 +327,7 @@ impl Audio {
     }
 
     /// Returns the creative attributes the audio impression blocks.
-    pub(crate) const fn battr(&self) -> &'static [BlockedCreativeAttribute] {
+    pub(crate) const fn battr(&self) -> &'static [Blocked<CreativeAttribute>] {
         self.battr
     }
 
@@ -350,7 +357,7 @@ impl Audio {
             stitched: Some(Flag::Yes),
             nvol: Some(VolumeNormalization::AVERAGE),
             api: &[ApiFramework::MRAID_2],
-            battr: &[BlockedCreativeAttribute::AUDIO_AUTOPLAY],
+            battr: MAXIMAL_BATTR,
             delivery: &[DeliveryMethod::PROGRESSIVE],
             ext: Some(RawJson::from_static(r#"{"k":1}"#)),
         }
@@ -363,7 +370,7 @@ pub(crate) struct Native {
     request: &'static str,
     ver: &'static str,
     api: &'static [ApiFramework],
-    battr: &'static [BlockedCreativeAttribute],
+    battr: &'static [Blocked<CreativeAttribute>],
     ext: Option<RawJson>,
 }
 
@@ -371,7 +378,7 @@ setters!(Native {
     set_request => request: &'static str,
     set_ver => ver: &'static str,
     set_api => api: &'static [ApiFramework],
-    set_battr => battr: &'static [BlockedCreativeAttribute],
+    set_battr => battr: &'static [Blocked<CreativeAttribute>],
     set_ext => ext: Option<RawJson>,
 });
 
@@ -382,7 +389,7 @@ impl Native {
     }
 
     /// Returns the creative attributes the native impression blocks.
-    pub(crate) const fn battr(&self) -> &'static [BlockedCreativeAttribute] {
+    pub(crate) const fn battr(&self) -> &'static [Blocked<CreativeAttribute>] {
         self.battr
     }
 
@@ -399,7 +406,7 @@ impl Native {
             request: r#"{"ver":"1.2","assets":[{"id":1,"required":1,"title":{"len":80}}]}"#,
             ver: "1.2",
             api: &[ApiFramework::MRAID_2],
-            battr: &[BlockedCreativeAttribute::AUDIO_AUTOPLAY],
+            battr: MAXIMAL_BATTR,
             ext: Some(RawJson::from_static(r#"{"k":1}"#)),
         }
     }

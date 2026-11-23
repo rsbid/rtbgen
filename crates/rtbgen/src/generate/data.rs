@@ -5,7 +5,7 @@
 //! so a table edit is a release decision, not formatting.
 
 use crate::code::{
-    ApiFramework, AuctionType, BlockedBannerType, BlockedCreativeAttribute, CompanionType,
+    ApiFramework, AuctionType, BannerAdType, Blocked, CompanionType, CreativeAttribute,
     DealAuctionType, DeliveryMethod, DeviceType, ExpandableDirection, GppSectionId, Placement,
     PlacementPosition, Protocol,
 };
@@ -189,9 +189,11 @@ pub(super) const DEFAULT_GEO: GeoProfile = RUS;
 pub(super) const GPP_SID: &[GppSectionId] = &[GppSectionId::TCF_EU_V2];
 
 pub(super) const BANNER_MIMES: &[&str] = &["image/jpeg", "image/png"];
-pub(super) const BANNER_BTYPE: &[BlockedBannerType] = &[BlockedBannerType::IFRAME];
-pub(super) const BANNER_BATTR: &[BlockedCreativeAttribute] =
-    &[BlockedCreativeAttribute::AUDIO_AUTOPLAY, BlockedCreativeAttribute::AUDIO_USER_INITIATED];
+pub(super) const BANNER_BTYPE: &[Blocked<BannerAdType>] = &[Blocked::new(BannerAdType::IFRAME)];
+pub(super) const BANNER_BATTR: &[Blocked<CreativeAttribute>] = &[
+    Blocked::new(CreativeAttribute::AUDIO_AUTOPLAY),
+    Blocked::new(CreativeAttribute::AUDIO_USER_INITIATED),
+];
 pub(super) const BANNER_EXPDIR: &[ExpandableDirection] =
     &[ExpandableDirection::LEFT, ExpandableDirection::UP];
 pub(super) const BANNER_API: &[ApiFramework] = &[ApiFramework::MRAID_1, ApiFramework::MRAID_2];

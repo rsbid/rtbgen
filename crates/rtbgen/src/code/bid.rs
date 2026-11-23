@@ -163,11 +163,12 @@ impl fmt::Display for SlotInPod {
     }
 }
 
-/// A creative attribute of a bid: an element of `Bid.attr`.
+/// One entry of `AdCOM`'s creative-attributes list: `Bid.attr` and `battr`.
 ///
-/// Values `1..=23` come from `AdCOM`'s creative-attributes list. Unlike
-/// [`BlockedCreativeAttribute`](crate::code::BlockedCreativeAttribute), this is
-/// the positive list of attributes the bid carries.
+/// Values `1..=23` are the spec codes; vendor-specific codes are `500` and
+/// greater. `Bid.attr` holds the entry directly; `battr` wraps it in
+/// [`Blocked`](crate::code::Blocked), because the two fields have opposite
+/// meanings over the same vocabulary.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct CreativeAttribute(u16);
 
@@ -195,11 +196,6 @@ impl CreativeAttribute {
 
     /// `18`: responsive, sizeless or fluid creative.
     pub(crate) const RESPONSIVE: Self = Self(18);
-
-    /// Returns the numeric code shared with `BlockedCreativeAttribute`.
-    pub(crate) const fn value(self) -> u16 {
-        self.0
-    }
 }
 
 impl fmt::Display for CreativeAttribute {
