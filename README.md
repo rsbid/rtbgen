@@ -100,7 +100,7 @@ reachable only through `.degrade(...)`.
 | Response profile | Requires | Writes |
 |---|---|---|
 | `BannerBid` | a banner impression | `mtype=1`, an HTML `adm` |
-| `VideoBid` | a video impression | `mtype=2`, `protocol=3`, a VAST 3.0 stub whose `<Duration>` matches `dur` |
+| `VideoBid` | a video impression | `mtype=2`, `protocol=3`, a VAST 3.0 stub whose `<Duration>` matches `Bid.dur` under 2.6 |
 | `NativeBid` | a native impression | `mtype=4`, a native JSON `adm` |
 | `DealBid` | a `pmp` with deals | `dealid`, the deal media |
 | `MultiSeat` | at least two impressions | bids split across seats |
@@ -215,11 +215,11 @@ Every response mutation got one accepted baseline, searched over seeds 0..=499 u
 
 | Implementation | Version | Valid responses accepted | Defects detected |
 |---|---|---|---|
-| [`rtblint-core`](https://crates.io/crates/rtblint-core) (response) | 0.14.8 | 140/140 | 2/12 |
-| [`rtblint-core`](https://crates.io/crates/rtblint-core) (response **and** its request) | 0.14.8 | 140/140 | 5/12 |
-| [`openrtb26`](https://crates.io/crates/openrtb26) | 0.1.1 | 140/140 | 1/12 |
-| [`iab-specs-openrtb`](https://crates.io/crates/iab-specs-openrtb) | 0.5.1 | 120/140 | 1/12 |
-| [`openrtb`](https://crates.io/crates/openrtb) | 0.2.1 | 140/140 | 1/12 |
+| [`rtblint-core`](https://crates.io/crates/rtblint-core) (response) | 0.14.8 | 140/140 | 2/13 |
+| [`rtblint-core`](https://crates.io/crates/rtblint-core) (response **and** its request) | 0.14.8 | 140/140 | 5/13 |
+| [`openrtb26`](https://crates.io/crates/openrtb26) | 0.1.1 | 140/140 | 1/13 |
+| [`iab-specs-openrtb`](https://crates.io/crates/iab-specs-openrtb) | 0.5.1 | 120/140 | 1/13 |
+| [`openrtb`](https://crates.io/crates/openrtb) | 0.2.1 | 140/140 | 1/13 |
 
 Read the rows the same way:
 
@@ -232,9 +232,10 @@ Read the rows the same way:
   request, a `cur` the request does not advertise and an `mtype` that contradicts the impression.
 - No implementation catches a negative `price`, a `dealid` outside the private marketplace,
   duplicate `bid.id`, `nbr` beside `seatbid`, an omitted `adm`, a `w` from nowhere, a malformed
-  `nurl`, a `protocol` that contradicts the `adm` version and the impression's `protocols`, or a
-  creative `dur` outside `imp.video.minduration..=maxduration`. Those are exchange business rules,
-  and that is why `degrade` exists: each one is a test case for the layer above the parser.
+  `nurl`, a price below the impression floor, a `protocol` that contradicts the `adm` version and
+  the impression's `protocols`, or a creative `dur` outside
+  `imp.video.minduration..=maxduration`. Those are exchange business rules, and that is why
+  `degrade` exists: each one is a test case for the layer above the parser.
 
 The matrix changed two response bytes before release. `nurl` and `burl` now carry
 `${AUCTION_PRICE}`, because a win or billing notice without the macro cannot report the clearing

@@ -834,7 +834,7 @@ mod tests {
     }
 
     #[test]
-    fn a_two_point_five_response_keeps_dur_and_the_scalar_api() {
+    fn a_two_point_five_response_keeps_the_scalar_api_and_drops_the_2_6_fields() {
         let request = crate::Request::builder(Profile::Maximal)
             .seed(Seed::new(0))
             .spec(SpecVersion::V25)
@@ -851,7 +851,7 @@ mod tests {
         let json: Value = serde_json::from_str(&out).expect("a response is valid JSON");
         let bid = json.pointer("/seatbid/0/bid/0").expect("one bid");
 
-        assert!(bid.get("dur").is_some(), "2.5 lost dur");
+        assert!(bid.get("dur").is_none(), "2.5 gained a 2.6 field");
         assert_eq!(bid.pointer("/api").and_then(Value::as_u64), Some(2));
         assert!(bid.get("apis").is_none(), "2.5 gained a 2.6 field");
         assert!(bid.get("mtype").is_none(), "2.5 gained a 2.6 field");

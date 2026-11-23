@@ -472,9 +472,10 @@ impl Bid {
         option_number(f, "wratio", self.wratio)?;
         option_number(f, "hratio", self.hratio)?;
         option_number(f, "exp", self.exp)?;
-        option_number(f, "dur", self.dur)?;
 
+        // 2.6 added `dur`, `mtype` and `slotinpod`; 2.5 FINAL has none of them.
         if spec.is_v26() {
+            option_number(f, "dur", self.dur)?;
             option_number(f, "mtype", self.mtype)?;
             option_number(f, "slotinpod", self.slotinpod)?;
         }
@@ -638,8 +639,8 @@ mod tests {
         let value: serde_json::Value = serde_json::from_str(&out).expect("valid JSON");
         let bid = value.pointer("/seatbid/0/bid/0").expect("the bid exists");
 
-        // `dur` exists since 2.5; only the 2.6 additions stay out.
-        assert!(bid.get("dur").is_some());
+        // `dur` is a 2.6 addition; 2.5 FINAL has no such field.
+        assert!(bid.get("dur").is_none());
         assert!(bid.get("mtype").is_none());
         assert!(bid.get("slotinpod").is_none());
     }

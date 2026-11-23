@@ -32,8 +32,8 @@ byte contract.
   request marks `required`. A video bid carries `protocol: 3` (VAST 3.0) and an audio bid
   `protocol: 9` (DAAST 1.0), the version its `adm` declares and one every request format offers;
   the bid runs for the shortest length the impression accepts, with the stub's `<Duration>`
-  stating the same number as `dur`; `nurl` and `burl` carry the `${AUCTION_PRICE}` macro so a win
-  or billing notice can report the clearing price.
+  stating the same number as `Bid.dur` under 2.6 (2.5 FINAL has no such field); `nurl` and `burl`
+  carry the `${AUCTION_PRICE}` macro so a win or billing notice can report the clearing price.
 - CLI: `--respond`, `--seats`, `--bids-per-seat`, `--price`, `--nbr`, `--response-degrade`; the
   `--list-profiles` output now names the kind of each request and response profile. A response
   knob is an error without `--respond`, a bid knob is an error for `no_bid`, and `--nbr` is an
@@ -52,10 +52,10 @@ byte contract.
 - The response contract is fixed by this release: `BidResponse.bidid` is written in its own
   `resp-N` namespace, not as a bid id.
 - Emitted bytes changed for some existing `(spec, profile, seed, knobs)`: `Video.api` is a video
-  framework (VPAID 2) instead of MRAID, `Audio.protocols` is DAAST 1.0, `Bid.dur` is written under
-  2.5, `Bid.apis` replaces the deprecated `Bid.api` under 2.6, and a non-USD floor advertises its
-  currency first and moves the deal floors into it. `corpus/v1` was regenerated for these changes;
-  0.2.0 is the release that fixes the new contract.
+  framework (VPAID 2) instead of MRAID, `Audio.protocols` is DAAST 1.0, `Bid.dur` is written only
+  under 2.6, `Bid.apis` replaces the deprecated `Bid.api` under 2.6, and a non-USD floor advertises
+  its currency first and moves the deal floors into it. `corpus/v1` was regenerated for these
+  changes; 0.2.0 is the release that fixes the new contract.
 
 ### Fixed
 
