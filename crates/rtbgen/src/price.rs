@@ -18,13 +18,28 @@ impl Price {
     /// wire model.
     #[must_use]
     pub fn cpm(cpm: f64) -> Self {
-        Self(Cpm::new(cpm))
+        Self::with_amount(Cpm::new(cpm))
+    }
+
+    /// Builds a price from an amount that is already typed.
+    ///
+    /// [`Price::cpm`] delegates here, so a caller that holds a [`Cpm`] never
+    /// passes through a float.
+    #[must_use]
+    pub const fn with_amount(amount: Cpm) -> Self {
+        Self(amount)
     }
 
     /// Builds a price from the fixed-scale representation, for the corpus.
     #[must_use]
     pub(crate) const fn from_scaled(scaled: i64) -> Self {
         Self(Cpm::from_scaled(scaled))
+    }
+
+    /// Returns the amount; round-trips with [`Price::with_amount`].
+    #[must_use]
+    pub const fn amount(self) -> Cpm {
+        self.0
     }
 
     /// Returns the fixed-scale amount.
@@ -41,11 +56,20 @@ mod tests {
     use std::string::ToString;
 
     use super::Price;
+    use crate::cpm::Cpm;
 
     #[test]
     fn price_is_a_cpm_amount() {
         assert_eq!(Price::cpm(1.5).money().to_string(), "1.5");
         assert_eq!(Price::from_scaled(25_000).money().to_string(), "2.5");
+    }
+
+    #[test]
+    fn the_amount_round_trips_through_cpm() {
+        let cpm = Cpm::new(2.0);
+
+        assert_eq!(Price::with_amount(cpm).amount(), cpm);
+        assert_eq!(Price::from_scaled(20_000).amount(), cpm);
     }
 
     #[test]

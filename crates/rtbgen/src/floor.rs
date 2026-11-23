@@ -21,13 +21,28 @@ impl Floor {
     /// float reaches the wire model.
     #[must_use]
     pub fn cpm(cpm: f64, currency: Currency) -> Self {
-        Self { cpm: Cpm::new(cpm), currency }
+        Self::with_amount(Cpm::new(cpm), currency)
+    }
+
+    /// Builds a floor from an amount that is already typed.
+    ///
+    /// [`Floor::cpm`] delegates here, so a caller that holds a [`Cpm`] never
+    /// passes through a float.
+    #[must_use]
+    pub const fn with_amount(amount: Cpm, currency: Currency) -> Self {
+        Self { cpm: amount, currency }
     }
 
     /// Builds a floor from the fixed-scale representation, for the corpus.
     #[must_use]
     pub(crate) const fn from_scaled(scaled: i64, currency: Currency) -> Self {
         Self { cpm: Cpm::from_scaled(scaled), currency }
+    }
+
+    /// Returns the amount; round-trips with [`Floor::with_amount`].
+    #[must_use]
+    pub const fn amount(self) -> Cpm {
+        self.cpm
     }
 
     /// Returns the fixed-scale amount.
@@ -46,6 +61,7 @@ impl Floor {
 #[cfg(test)]
 mod tests {
     use super::Floor;
+    use crate::cpm::Cpm;
     use crate::currency::Currency;
 
     #[test]
@@ -60,6 +76,15 @@ mod tests {
     fn invalid_cpm_does_not_panic() {
         assert_eq!(Floor::cpm(f64::NAN, Currency::EUR).money().scaled(), 0);
         assert_eq!(Floor::cpm(-2.0, Currency::EUR).money().scaled(), 0);
+    }
+
+    #[test]
+    fn the_amount_round_trips_through_cpm() {
+        let cpm = Cpm::new(1.5);
+        let floor = Floor::with_amount(cpm, Currency::USD);
+
+        assert_eq!(floor.amount(), cpm);
+        assert_eq!(floor.amount(), Floor::cpm(1.5, Currency::EUR).amount());
     }
 
     #[test]

@@ -7,7 +7,11 @@ use crate::money::Money;
 /// This is the one money type behind [`Floor`](crate::Floor) and
 /// [`Price`](crate::Price). [`Cpm::new`] is the only place where a caller's
 /// `f64` becomes money: the amount is converted to the fixed scale immediately
-/// and never reaches the wire model or the writer.
+/// and never reaches the wire model or the writer. A caller that already holds
+/// a `Cpm` passes it to [`Floor::with_amount`](crate::Floor::with_amount) or
+/// [`Price::with_amount`](crate::Price::with_amount), and reads it back with
+/// [`Floor::amount`](crate::Floor::amount) or
+/// [`Price::amount`](crate::Price::amount).
 ///
 /// `NaN` and negative values collapse to zero, positive infinity and amounts
 /// above one million CPM clamp to the maximum, and the result is rounded half
