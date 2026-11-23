@@ -151,6 +151,12 @@ impl Imp {
             ext: Some(RawJson::from_static(r#"{"k":1}"#)),
         }
     }
+
+    /// Builds an audio-only impression for the response media-kind tests.
+    #[cfg(test)]
+    pub(crate) fn audio_only() -> Self {
+        Self { id: WireId::id(ImpId::new(1)), audio: Some(Audio::maximal()), ..Self::default() }
+    }
 }
 
 /// A fixed-capacity list of impressions.

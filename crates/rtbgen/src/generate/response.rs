@@ -378,3 +378,75 @@ impl MediaKind {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #![expect(clippy::expect_used, reason = "in tests a panic = a failed test")]
+
+    extern crate std;
+
+    use std::string::String;
+
+    use serde_json::Value;
+
+    use super::{GeneratedResponse, ResponseConfig, build};
+    use crate::code::Nbr;
+    use crate::response_profile::ResponseProfile;
+    use crate::rng::BytesEntropy;
+    use crate::version::SpecVersion;
+    use crate::wire::{Imp, RequestModel};
+
+    fn render(generated: &GeneratedResponse) -> String {
+        let mut out = String::new();
+        crate::write::response(&mut out, generated.model(), SpecVersion::V26)
+            .expect("a String sink cannot fail");
+        out
+    }
+
+    fn parse(generated: &GeneratedResponse) -> Value {
+        serde_json::from_str(&render(generated)).expect("a response is valid JSON")
+    }
+
+    fn build_with(model: &RequestModel, profile: ResponseProfile) -> GeneratedResponse {
+        let mut entropy = BytesEntropy::new(&[0_u8; 32]);
+        build(model, SpecVersion::V26, ResponseConfig::new(profile), &mut entropy)
+    }
+
+    #[test]
+    fn a_request_without_a_matching_impression_becomes_an_invalid_request_no_bid() {
+        let generated = build_with(&RequestModel::default(), ResponseProfile::BannerBid);
+
+        assert_eq!(generated.model().nbr(), Some(Nbr::INVALID_REQUEST));
+        let json = parse(&generated);
+        assert_eq!(json.pointer("/nbr").and_then(Value::as_u64), Some(2));
+        assert!(json.get("seatbid").is_none());
+    }
+
+    #[test]
+    fn an_audio_impression_gets_an_audio_bid() {
+        let mut model = RequestModel::default();
+        model.impressions_mut().push(&Imp::audio_only());
+        let generated = build_with(&model, ResponseProfile::MaximalResponse);
+        let json = parse(&generated);
+        let bid = json.pointer("/seatbid/0/bid/0").expect("one bid");
+
+        assert_eq!(bid.pointer("/mtype").and_then(Value::as_u64), Some(3));
+        assert_eq!(bid.pointer("/dur").and_then(Value::as_u64), Some(15));
+        assert_eq!(bid.pointer("/protocol").and_then(Value::as_u64), Some(7));
+        let adm = bid.pointer("/adm").and_then(Value::as_str).expect("an adm");
+        assert!(adm.contains("audio/mp4"), "{adm}");
+    }
+
+    #[test]
+    fn an_impression_without_media_falls_back_to_a_banner_bid() {
+        let mut model = RequestModel::default();
+        model.impressions_mut().push(&Imp::default());
+        let generated = build_with(&model, ResponseProfile::MaximalResponse);
+        let json = parse(&generated);
+        let bid = json.pointer("/seatbid/0/bid/0").expect("one bid");
+
+        assert_eq!(bid.pointer("/mtype").and_then(Value::as_u64), Some(1));
+        assert!(bid.pointer("/protocol").is_none());
+        assert!(bid.pointer("/dur").is_none());
+    }
+}

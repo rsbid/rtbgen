@@ -135,6 +135,17 @@ mod tests {
     use super::Money;
 
     #[test]
+    fn the_integer_part_is_truncated_without_a_float_cast() {
+        assert_eq!(super::truncated_to_u64(-1.5), 0);
+        assert_eq!(super::truncated_to_u64(0.0), 0);
+        assert_eq!(super::truncated_to_u64(f64::from_bits(1)), 0);
+        assert_eq!(super::truncated_to_u64(0.99), 0);
+        assert_eq!(super::truncated_to_u64(1.9), 1);
+        assert_eq!(super::truncated_to_u64(450.0), 450);
+        assert_eq!(super::truncated_to_u64(1e300), u64::MAX, "an unshiftable mantissa saturates");
+    }
+
+    #[test]
     fn formats_with_at_least_one_fractional_digit() {
         let cases = [
             (0_i64, "0.0"),

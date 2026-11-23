@@ -144,6 +144,21 @@ mod tests {
     }
 
     #[test]
+    fn every_profile_describes_its_shape() {
+        let mut descriptions = std::vec::Vec::new();
+        for profile in Profile::ALL {
+            let description = profile.description();
+            assert_ne!(description, "", "{} has no description", profile.name());
+            assert!(
+                descriptions.iter().all(|seen| *seen != description),
+                "{} duplicates a description",
+                profile.name()
+            );
+            descriptions.push(description);
+        }
+    }
+
+    #[test]
     fn unknown_and_malformed_names_are_rejected() {
         assert!(matches!(Profile::from_name("AppRewarded"), Err(UnknownProfile)));
         assert!(matches!(Profile::from_name("app-rewarded"), Err(UnknownProfile)));

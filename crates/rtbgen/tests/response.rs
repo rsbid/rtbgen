@@ -295,3 +295,32 @@ fn degrade_zero_is_identical_to_no_knob() {
 
     assert_eq!(plain, zero);
 }
+
+#[test]
+fn the_response_getters_return_the_built_pair() {
+    let request = request(Profile::SiteDisplay, SpecVersion::V25, 4);
+    let response = request
+        .respond(ResponseProfile::BannerBid, Seed::new(6))
+        .expect("a banner request can carry a banner bid")
+        .build();
+
+    assert_eq!(response.request_profile(), Profile::SiteDisplay);
+    assert_eq!(response.profile(), ResponseProfile::BannerBid);
+    assert_eq!(response.seed(), Seed::new(6));
+    assert_eq!(response.spec(), SpecVersion::V25);
+    assert!(response.mutation().is_none());
+}
+
+#[test]
+fn an_incompatible_pair_names_the_profile_and_the_reason() {
+    let request = request(Profile::SiteVideo, SpecVersion::V26, 1);
+    let error = request
+        .respond(ResponseProfile::BannerBid, Seed::new(2))
+        .expect_err("a video request cannot carry a banner bid");
+
+    assert_eq!(error.profile(), ResponseProfile::BannerBid);
+    assert_ne!(error.reason(), "");
+    let message = error.to_string();
+    assert!(message.contains("banner_bid"), "{message}");
+    assert!(message.contains(error.reason()), "{message}");
+}

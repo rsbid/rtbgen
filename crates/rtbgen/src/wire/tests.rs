@@ -6,11 +6,11 @@ use std::string::String;
 
 use serde_json::Value;
 
-use super::{Currencies, RequestModel, WireCurrency, WireId, WireNumber};
+use super::{Banner, BannerList, Currencies, RequestModel, WireCurrency, WireId, WireNumber};
 use crate::ids::RequestId;
 use crate::raw::RawJson;
 use crate::version::SpecVersion;
-use crate::write::request;
+use crate::write::{object, request};
 
 fn render(model: &RequestModel, spec: SpecVersion) -> String {
     let mut out = String::new();
@@ -245,4 +245,25 @@ fn remove_path(value: &mut Value, path: &str) -> bool {
         .and_then(Value::as_object_mut)
         .and_then(|object| object.remove(key))
         .is_some()
+}
+
+#[test]
+fn a_companion_list_with_two_banners_writes_a_comma() {
+    let mut list = BannerList::default();
+    list.push(&Banner::maximal());
+    let mut second = Banner::maximal();
+    second.set_id(None);
+    list.push(&second);
+
+    let mut out = String::new();
+    object(&mut out, |f| list.write(f, "companionad")).expect("a String sink cannot fail");
+    let value: Value = serde_json::from_str(&out).expect("the list is valid JSON");
+    let companions = value.pointer("/companionad").and_then(Value::as_array).expect("an array");
+
+    assert_eq!(companions.len(), 2, "the second companion was dropped");
+    assert_eq!(
+        companions.first().and_then(|banner| banner.pointer("/id")).and_then(Value::as_str),
+        Some("b7")
+    );
+    assert!(companions.get(1).and_then(|banner| banner.pointer("/id")).is_none());
 }

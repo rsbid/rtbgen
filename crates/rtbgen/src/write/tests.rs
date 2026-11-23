@@ -6,7 +6,8 @@ use std::string::String;
 
 use serde_json::Value;
 
-use super::{json_string, request};
+use super::{currency_array, json_string, object, option_currency, option_money, request};
+use crate::currency::Currency;
 use crate::version::SpecVersion;
 use crate::wire::RequestModel;
 
@@ -49,4 +50,26 @@ fn empty_arrays_are_omitted() {
     assert!(!json.contains("\"bcat\""), "bcat must be omitted");
     assert!(!json.contains("\"badv\""), "badv must be omitted");
     assert!(!json.contains("\"bapp\""), "bapp must be omitted");
+}
+
+#[test]
+fn absent_optional_fields_write_nothing() {
+    let mut out = String::new();
+
+    object(&mut out, |f| {
+        option_money(f, "bidfloor", None)?;
+        option_currency(f, "bidfloorcur", None)
+    })
+    .expect("a String sink cannot fail");
+
+    assert_eq!(out, "{}");
+}
+
+#[test]
+fn a_currency_array_writes_every_code() {
+    let mut out = String::new();
+
+    currency_array(&mut out, &[Currency::USD, Currency::EUR]).expect("a String sink cannot fail");
+
+    assert_eq!(out, r#"["USD","EUR"]"#);
 }
