@@ -1,0 +1,18 @@
+[package]
+name = "parser-matrix"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# A standalone workspace: the matrix is a measurement tool, not a crate of this
+# repository. Keeping it out of the workspace keeps `cargo add rtbgen` free of
+# the four parser dependencies and keeps `cargo test --workspace` fast.
+[workspace]
+
+[dependencies]
+rtbgen = { path = "../../crates/rtbgen" }
+serde_json = "1"
+rtblint-core = "=0.14.8"
+openrtb26 = "=0.1.1"
+iab-specs-openrtb = { version = "=0.5.1", features = ["openrtb_26"] }
+openrtb = "=0.2.1"
