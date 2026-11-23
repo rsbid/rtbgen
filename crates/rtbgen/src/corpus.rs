@@ -507,7 +507,7 @@ pub const RESPONSES: &[ResponseEntry] = &[
             9,
         ),
         2,
-        1,
+        2,
         None,
     ),
     response_entry(

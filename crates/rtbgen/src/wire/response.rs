@@ -13,7 +13,7 @@ use crate::code::{
     ApiFramework, CreativeAttribute, MType, Nbr, Protocol, QagMediaRating, SlotInPod,
 };
 use crate::flag::Flag;
-use crate::ids::{BidId, DealId, ImpId, RequestId, SeatId};
+use crate::ids::{BidId, BidResponseId, DealId, ImpId, RequestId, SeatId};
 use crate::raw::RawJson;
 use crate::version::SpecVersion;
 use crate::write::{
@@ -26,7 +26,7 @@ use crate::write::{
 pub(crate) struct ResponseModel {
     id: WireId<RequestId>,
     seatbid: SeatBidList,
-    bidid: Option<BidId>,
+    bidid: Option<BidResponseId>,
     cur: Option<WireCurrency>,
     customdata: Option<&'static str>,
     nbr: Option<Nbr>,
@@ -35,7 +35,7 @@ pub(crate) struct ResponseModel {
 
 setters!(ResponseModel {
     set_id => id: WireId<RequestId>,
-    set_bidid => bidid: Option<BidId>,
+    set_bidid => bidid: Option<BidResponseId>,
     set_cur => cur: Option<WireCurrency>,
     set_customdata => customdata: Option<&'static str>,
     set_nbr => nbr: Option<Nbr>,
@@ -448,13 +448,14 @@ mod tests {
     use std::string::String;
 
     use super::{Bid, ResponseModel};
-    use crate::ids::{RequestId, SeatId};
+    use crate::ids::{BidResponseId, RequestId, SeatId};
     use crate::version::SpecVersion;
     use crate::wire::WireId;
 
     fn maximal_response(spec: SpecVersion) -> String {
         let mut model = ResponseModel::default();
         model.set_id(WireId::id(RequestId::default()));
+        model.set_bidid(Some(BidResponseId::new(1)));
         model.seats_mut().push_seat(SeatId::new(1));
         model.seats_mut().push_bid(0, &Bid::maximal());
 
@@ -503,6 +504,18 @@ mod tests {
         ] {
             assert!(bid.get(field).is_some(), "{field} is missing");
         }
+    }
+
+    #[test]
+    fn the_response_id_and_the_bid_ids_are_different_namespaces() {
+        let out = maximal_response(SpecVersion::V26);
+        let value: serde_json::Value = serde_json::from_str(&out).expect("valid JSON");
+
+        assert_eq!(value.pointer("/bidid").and_then(serde_json::Value::as_str), Some("resp-1"));
+        assert_eq!(
+            value.pointer("/seatbid/0/bid/0/id").and_then(serde_json::Value::as_str),
+            Some("bid-1")
+        );
     }
 
     #[test]

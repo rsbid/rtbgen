@@ -228,10 +228,9 @@ pub(super) const COMPANION_TYPES: &[CompanionType] = &[CompanionType::STATIC];
 
 /// The native request is a JSON document inside a JSON string.
 pub(super) const DEFAULT_NATIVE_REQUEST: &str = r#"{"ver":"1.2","assets":[{"id":1,"required":1,"title":{"len":80}},{"id":2,"required":1,"img":{"type":3,"w":300,"h":250}}]}"#;
-pub(super) const NATIVE_REQUESTS: &[&str] = &[
-    DEFAULT_NATIVE_REQUEST,
-    r#"{"ver":"1.2","assets":[{"id":1,"required":1,"title":{"len":90}},{"id":2,"required":1,"data":{"type":2,"len":200}}]}"#,
-];
+/// The same request with an asset of a different type, so a parser sees both.
+pub(super) const NATIVE_DATA_REQUEST: &str = r#"{"ver":"1.2","assets":[{"id":1,"required":1,"title":{"len":90}},{"id":2,"required":1,"data":{"type":2,"len":200}}]}"#;
+pub(super) const NATIVE_REQUESTS: &[&str] = &[DEFAULT_NATIVE_REQUEST, NATIVE_DATA_REQUEST];
 pub(super) const NATIVE_VERSIONS: &[&str] = &["1.2"];
 
 pub(super) const DEAL_FLOORS: &[i64] =

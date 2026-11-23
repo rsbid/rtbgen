@@ -70,6 +70,23 @@ impl BidId {
 }
 
 id_type!(
+    /// The id of a bid response, formatted as `resp-` plus the value.
+    ///
+    /// `BidResponse.bidid` names the whole response, not one bid: a response id
+    /// and a bid id are different values with different prefixes.
+    BidResponseId,
+    "resp-{}"
+);
+
+impl BidResponseId {
+    /// Wraps a numeric response id.
+    #[must_use]
+    pub(crate) const fn new(value: u64) -> Self {
+        Self(value)
+    }
+}
+
+id_type!(
     /// The id of a bid seat, formatted as `seat-` plus the value.
     SeatId,
     "seat-{}"
@@ -210,8 +227,8 @@ mod tests {
     use std::string::ToString;
 
     use super::{
-        AppId, BannerId, BidId, BuyerUserId, DealId, ImpId, PublisherId, RequestId, SeatId, SiteId,
-        UserId,
+        AppId, BannerId, BidId, BidResponseId, BuyerUserId, DealId, ImpId, PublisherId, RequestId,
+        SeatId, SiteId, UserId,
     };
     use crate::rng::BytesEntropy;
     use crate::seed::Seed;
@@ -231,6 +248,7 @@ mod tests {
             (RequestId::from_seed(Seed::new(42)).to_string(), "req-000042"),
             (RequestId::from_seed(Seed::new(u64::MAX)).to_string(), "req-18446744073709551615"),
             (BidId::new(1).to_string(), "bid-1"),
+            (BidResponseId::new(1).to_string(), "resp-1"),
             (SeatId::new(2).to_string(), "seat-2"),
             (ImpId::new(7).to_string(), "7"),
             (DealId::new(1).to_string(), "deal-1"),

@@ -11,7 +11,7 @@ use crate::code::{
 };
 use crate::currency::Currency;
 use crate::degrade::{self, DegradeRate, ResponseMutation};
-use crate::ids::{BidId, SeatId};
+use crate::ids::{BidId, BidResponseId, SeatId};
 use crate::money::Money;
 use crate::price::Price;
 use crate::response_count::{BidsPerSeat, SeatCount};
@@ -23,7 +23,16 @@ use crate::wire::{Bid, Deal, Imp, RequestModel, ResponseModel, WireCurrency, Wir
 const ADM_BANNER: &str = r#"<div data-rtbgen="banner"><a href="https://creative.example/click"><img src="https://creative.example/banner.png" alt=""></a></div>"#;
 const ADM_VIDEO: &str = r#"<VAST version="3.0"><!-- rtbgen VAST stub --><Ad><InLine><AdSystem>rtbgen</AdSystem><AdTitle>Example</AdTitle><Impression><![CDATA[https://creative.example/imp]]></Impression><Creatives><Creative><Linear><Duration>00:00:15</Duration><MediaFiles><MediaFile delivery="progressive" type="video/mp4"><![CDATA[https://creative.example/video.mp4]]></MediaFile></MediaFiles></Linear></Creative></Creatives></InLine></Ad></VAST>"#;
 const ADM_AUDIO: &str = r#"<VAST version="3.0"><!-- rtbgen VAST stub --><Ad><InLine><AdSystem>rtbgen</AdSystem><AdTitle>Example</AdTitle><Impression><![CDATA[https://creative.example/imp]]></Impression><Creatives><Creative><Linear><Duration>00:00:15</Duration><MediaFiles><MediaFile delivery="progressive" type="audio/mp4"><![CDATA[https://creative.example/audio.mp4]]></MediaFile></MediaFiles></Linear></Creative></Creatives></InLine></Ad></VAST>"#;
-const ADM_NATIVE: &str = r#"{"native":{"ver":"1.2","assets":[{"id":1,"title":{"text":"Example"}}],"link":{"url":"https://creative.example/click"},"imptrackers":["https://creative.example/imp"]}}"#;
+
+/// An image creative, the answer to the `img` asset of
+/// [`DEFAULT_NATIVE_REQUEST`](super::data::DEFAULT_NATIVE_REQUEST).
+const ADM_NATIVE_IMAGE: &str = r#"{"native":{"ver":"1.2","assets":[{"id":1,"title":{"text":"Example"}},{"id":2,"img":{"type":3,"url":"https://creative.example/image.png","w":300,"h":250}}],"link":{"url":"https://creative.example/click"},"imptrackers":["https://creative.example/imp"]}}"#;
+/// A data creative, the answer to the `data` asset of
+/// [`NATIVE_DATA_REQUEST`](super::data::NATIVE_DATA_REQUEST).
+const ADM_NATIVE_DATA: &str = r#"{"native":{"ver":"1.2","assets":[{"id":1,"title":{"text":"Example"}},{"id":2,"data":{"type":2,"value":"Example value"}}],"link":{"url":"https://creative.example/click"},"imptrackers":["https://creative.example/imp"]}}"#;
+/// The answer to a native request this crate does not know: the title asset
+/// only, which no known request marks as absent.
+const ADM_NATIVE_TITLE: &str = r#"{"native":{"ver":"1.2","assets":[{"id":1,"title":{"text":"Example"}}],"link":{"url":"https://creative.example/click"},"imptrackers":["https://creative.example/imp"]}}"#;
 
 /// The resolved response builder configuration.
 #[derive(Clone, Copy, Debug)]
@@ -96,32 +105,55 @@ impl GeneratedResponse {
 }
 
 /// Returns why `profile` cannot answer this request, or `None` when it can.
+///
+/// The check and the generator share [`fits`]: a profile is rejected exactly
+/// when no impression of the request would carry a bid, so `respond()` cannot
+/// admit a pair that the generator would turn into a no-bid response.
 pub(crate) fn incompatible_reason(
     request: &RequestModel,
     profile: ResponseProfile,
 ) -> Option<&'static str> {
+    if profile == ResponseProfile::NoBid {
+        return None;
+    }
+
+    if profile == ResponseProfile::MultiSeat && request.impressions().count() < 2 {
+        return Some("the request has fewer than two impressions");
+    }
+
+    if request.impressions().iter().any(|imp| fits(profile, imp)) {
+        return None;
+    }
+
+    Some(requirement(profile))
+}
+
+/// The sentence that names what a profile needs from a request.
+const fn requirement(profile: ResponseProfile) -> &'static str {
     match profile {
-        ResponseProfile::NoBid => None,
-        ResponseProfile::BannerBid => {
-            no_impression(request, "banner", |imp| imp.banner().is_some())
-        }
-        ResponseProfile::VideoBid => no_impression(request, "video", |imp| imp.video().is_some()),
-        ResponseProfile::NativeBid => {
-            no_impression(request, "native", |imp| imp.native().is_some())
-        }
-        ResponseProfile::DealBid => no_impression(request, "deal", has_deal),
-        ResponseProfile::MultiSeat => (request.impressions().count() < 2)
-            .then_some("the request has fewer than two impressions"),
-        ResponseProfile::MaximalResponse => no_impression(request, "media", |_| true),
+        ResponseProfile::BannerBid => "the request has no banner impression",
+        ResponseProfile::VideoBid => "the request has no video impression",
+        ResponseProfile::NativeBid => "the request has no native impression",
+        ResponseProfile::DealBid => "the request has no private-marketplace deal",
+        ResponseProfile::MultiSeat => "the request has fewer than two impressions",
+        ResponseProfile::NoBid => "a no-bid response fits every request",
+        ResponseProfile::MaximalResponse => "the request has no impression",
     }
 }
 
-fn no_impression(
-    request: &RequestModel,
-    kind: &'static str,
-    matches: impl Fn(&Imp) -> bool,
-) -> Option<&'static str> {
-    if request.impressions().iter().any(matches) { None } else { Some(kind) }
+/// Returns whether the profile can bid on `imp`.
+///
+/// A profile is a predicate over the request, so every profile decides here and
+/// nowhere else: the compatibility check and the response body use one rule.
+fn fits(profile: ResponseProfile, imp: &Imp) -> bool {
+    match profile {
+        ResponseProfile::BannerBid => imp.banner().is_some(),
+        ResponseProfile::VideoBid => imp.video().is_some(),
+        ResponseProfile::NativeBid => imp.native().is_some(),
+        ResponseProfile::DealBid => has_deal(imp),
+        ResponseProfile::MultiSeat | ResponseProfile::MaximalResponse => true,
+        ResponseProfile::NoBid => false,
+    }
 }
 
 fn has_deal(imp: &Imp) -> bool {
@@ -149,7 +181,7 @@ pub(crate) fn build(
     let mut candidates = [None; crate::wire::MAX_IMPRESSIONS];
     let mut count = 0_u8;
     for imp in request.impressions().iter() {
-        if matches_profile(config.profile, imp)
+        if fits(config.profile, imp)
             && let Some(slot) = candidates.get_mut(usize::from(count))
         {
             *slot = Some(imp);
@@ -177,7 +209,7 @@ pub(crate) fn build(
 
     let currency = response_currency(request);
     model.set_cur(Some(WireCurrency::code(currency)));
-    model.set_bidid(Some(BidId::new(1)));
+    model.set_bidid(Some(BidResponseId::new(1)));
 
     let mut seat_index = 0_usize;
     for index in 0..u8::try_from(total).unwrap_or(u8::MAX) {
@@ -208,17 +240,6 @@ pub(crate) fn build(
     let mutation = degrade::apply_response(&mut model, request, spec, config.degrade, entropy);
 
     GeneratedResponse { model, mutation }
-}
-
-fn matches_profile(profile: ResponseProfile, imp: &Imp) -> bool {
-    match profile {
-        ResponseProfile::BannerBid => imp.banner().is_some(),
-        ResponseProfile::VideoBid => imp.video().is_some(),
-        ResponseProfile::NativeBid => imp.native().is_some(),
-        ResponseProfile::DealBid => has_deal(imp),
-        ResponseProfile::MultiSeat | ResponseProfile::MaximalResponse => true,
-        ResponseProfile::NoBid => false,
-    }
 }
 
 const fn default_seats(profile: ResponseProfile) -> SeatCount {
@@ -264,10 +285,10 @@ fn build_bid(imp: &Imp, config: ResponseConfig, index: u8) -> Bid {
         id: WireId::id(BidId::new(u64::from(index).saturating_add(1))),
         impid: imp.id(),
         price: Some(WireNumber::number(price)),
-        nurl: Some("https://track.example/win"),
-        burl: maximals.then_some("https://track.example/bill"),
+        nurl: Some("https://track.example/win?price=${AUCTION_PRICE}"),
+        burl: maximals.then_some("https://track.example/bill?price=${AUCTION_PRICE}"),
         lurl: maximals.then_some("https://track.example/loss"),
-        adm: Some(media.adm()),
+        adm: Some(media.adm(imp)),
         adid: Some("ad-1"),
         adomain: &["advertiser.example"],
         bundle: maximals.then_some("com.example.app"),
@@ -291,6 +312,20 @@ fn build_bid(imp: &Imp, config: ResponseConfig, index: u8) -> Bid {
         mtype: Some(media.mtype()),
         slotinpod: maximals.then_some(SlotInPod::NOT_IN_POD),
         ext: maximals.then_some(crate::raw::RawJson::from_static(r#"{"k":1}"#)),
+    }
+}
+
+/// Returns the native `adm` that answers the impression's native request.
+///
+/// `imp.native.request` is a JSON document that names its assets, and a strict
+/// validator rejects a bid that omits a required one. The response therefore
+/// answers the request template it recognises instead of sending one fixed
+/// creative; a request this crate did not generate gets the title-only adm.
+fn native_adm(imp: &Imp) -> &'static str {
+    match imp.native().map(crate::wire::Native::request) {
+        Some(super::data::DEFAULT_NATIVE_REQUEST) => ADM_NATIVE_IMAGE,
+        Some(super::data::NATIVE_DATA_REQUEST) => ADM_NATIVE_DATA,
+        _ => ADM_NATIVE_TITLE,
     }
 }
 
@@ -341,12 +376,12 @@ impl MediaKind {
         }
     }
 
-    const fn adm(self) -> &'static str {
+    fn adm(self, imp: &Imp) -> &'static str {
         match self {
             Self::Banner => ADM_BANNER,
             Self::Video => ADM_VIDEO,
             Self::Audio => ADM_AUDIO,
-            Self::Native => ADM_NATIVE,
+            Self::Native => native_adm(imp),
         }
     }
 

@@ -271,7 +271,12 @@ fn a_missing_value_and_an_unknown_flag_are_errors() {
 fn an_incompatible_response_is_an_error() {
     let output = run(&["--profile", "site_video", "--respond", "banner_bid"]);
 
-    assert_failure(&output, "cannot answer the request");
+    assert_failure(&output, "the request has no banner impression");
+    assert!(
+        stderr(&output).contains("cannot build a `banner_bid` response"),
+        "{}",
+        stderr(&output)
+    );
     assert!(stderr(&output).contains("try `rtbgen --help`"), "{}", stderr(&output));
 }
 

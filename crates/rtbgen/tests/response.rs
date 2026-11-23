@@ -311,6 +311,96 @@ fn the_response_getters_return_the_built_pair() {
     assert!(response.mutation().is_none());
 }
 
+/// The asset kind of one native request or response asset.
+fn asset_kind(asset: &Value) -> Option<&str> {
+    ["title", "img", "data", "video"].into_iter().find(|kind| asset.get(*kind).is_some())
+}
+
+/// The assets of one native document (`assets` of a request or an adm).
+fn native_assets(document: &Value) -> Vec<&Value> {
+    document
+        .pointer("/assets")
+        .or_else(|| document.pointer("/native/assets"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .collect()
+}
+
+/// The ids and kinds the native request marks as required.
+fn required_assets(native_request: &Value) -> Vec<(u64, Option<&str>)> {
+    native_assets(native_request)
+        .into_iter()
+        .filter(|asset| asset.pointer("/required").and_then(Value::as_u64) == Some(1))
+        .filter_map(|asset| {
+            let id = asset.pointer("/id").and_then(Value::as_u64)?;
+            Some((id, asset_kind(asset)))
+        })
+        .collect()
+}
+
+fn assert_native_adm(bid: &Value, request_json: &Value) {
+    let impid = bid.pointer("/impid").and_then(Value::as_str).expect("a bid impid");
+    let imp = imp_of(request_json, impid).expect("the bid impression exists");
+    let text =
+        imp.pointer("/native/request").and_then(Value::as_str).expect("a native request document");
+    let native_request: Value = serde_json::from_str(text).expect("the native request is JSON");
+
+    let adm = bid.pointer("/adm").and_then(Value::as_str).expect("a native adm");
+    let adm: Value = serde_json::from_str(adm).expect("a native adm is JSON");
+    let returned = native_assets(&adm);
+
+    for (id, kind) in required_assets(&native_request) {
+        let found: Vec<&Value> = returned
+            .iter()
+            .copied()
+            .filter(|asset| asset.pointer("/id").and_then(Value::as_u64) == Some(id))
+            .collect();
+        assert!(!found.is_empty(), "asset {id} is required but missing: {adm}");
+        let asset = found.first().copied().expect("the asset was listed above");
+        assert_eq!(asset_kind(asset), kind, "asset {id} has the wrong type: {adm}");
+    }
+}
+
+#[test]
+fn a_native_bid_answers_every_required_asset() {
+    let mut checked = 0_u32;
+
+    for profile in [Profile::SiteNative, Profile::Maximal, Profile::MultiImp] {
+        for seed in 0_u64..8 {
+            let request = request(profile, SpecVersion::V26, seed);
+            let Ok(builder) = request.respond(ResponseProfile::NativeBid, Seed::new(seed)) else {
+                continue;
+            };
+            let request_json = parse(&request);
+            let response_json = parse_response(&builder.build());
+            let native_bids = bids(&response_json)
+                .into_iter()
+                .filter(|bid| bid.pointer("/mtype").and_then(Value::as_u64) == Some(4));
+
+            for bid in native_bids {
+                assert_native_adm(bid, &request_json);
+                checked = checked.saturating_add(1);
+            }
+        }
+    }
+
+    assert!(checked > 0, "no native bid was generated");
+}
+
+#[test]
+fn the_response_id_is_not_a_bid_id() {
+    let request = request(Profile::SiteDisplay, SpecVersion::V26, 4);
+    let response = request
+        .respond(ResponseProfile::BannerBid, Seed::new(6))
+        .expect("a banner request can carry a banner bid")
+        .build();
+    let json = parse_response(&response);
+
+    assert_eq!(json.pointer("/bidid").and_then(Value::as_str), Some("resp-1"));
+    assert_eq!(bids(&json).first().and_then(|bid| bid.pointer("/id")), Some(&Value::from("bid-1")));
+}
+
 #[test]
 fn an_incompatible_pair_names_the_profile_and_the_reason() {
     let request = request(Profile::SiteVideo, SpecVersion::V26, 1);
@@ -319,7 +409,7 @@ fn an_incompatible_pair_names_the_profile_and_the_reason() {
         .expect_err("a video request cannot carry a banner bid");
 
     assert_eq!(error.profile(), ResponseProfile::BannerBid);
-    assert_ne!(error.reason(), "");
+    assert_eq!(error.reason(), "the request has no banner impression");
     let message = error.to_string();
     assert!(message.contains("banner_bid"), "{message}");
     assert!(message.contains(error.reason()), "{message}");

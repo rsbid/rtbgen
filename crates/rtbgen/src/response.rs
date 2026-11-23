@@ -38,7 +38,7 @@ impl IncompatibleResponse {
         self.profile
     }
 
-    /// Returns why the profile does not fit the request.
+    /// Returns the sentence that says why the profile does not fit the request.
     #[must_use]
     pub const fn reason(self) -> &'static str {
         self.reason
@@ -47,7 +47,7 @@ impl IncompatibleResponse {
 
 impl fmt::Display for IncompatibleResponse {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "response profile `{}` cannot answer the request: {}", self.profile, self.reason)
+        write!(f, "cannot build a `{}` response: {}", self.profile, self.reason)
     }
 }
 

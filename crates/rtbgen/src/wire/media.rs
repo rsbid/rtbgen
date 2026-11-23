@@ -326,6 +326,11 @@ setters!(Native {
 });
 
 impl Native {
+    /// Returns the native request document this `imp.native` carries.
+    pub(crate) const fn request(&self) -> &'static str {
+        self.request
+    }
+
     pub(crate) fn write<W: fmt::Write>(&self, f: &mut Object<'_, W>) -> fmt::Result {
         crate::write::field_string(f, "request", self.request)?;
         crate::write::field_string(f, "ver", self.ver)?;

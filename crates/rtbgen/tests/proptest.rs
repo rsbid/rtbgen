@@ -44,6 +44,35 @@ proptest! {
         prop_assert_eq!(request_json.pointer("/id"), response_json.pointer("/id"));
         prop_assert_eq!(response.spec(), request.spec());
         prop_assert_eq!(response.request_profile(), request.profile());
+
+        let imp_ids: Vec<&str> = request_json
+            .pointer("/imp")
+            .and_then(serde_json::Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|imp| imp.pointer("/id").and_then(serde_json::Value::as_str))
+            .collect();
+        let mut bid_ids: Vec<&str> = Vec::new();
+
+        for bid in response_json
+            .pointer("/seatbid")
+            .and_then(serde_json::Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|seat| seat.pointer("/bid"))
+            .filter_map(serde_json::Value::as_array)
+            .flatten()
+        {
+            let impid = bid.pointer("/impid").and_then(serde_json::Value::as_str);
+            prop_assert!(
+                impid.is_some_and(|impid| imp_ids.contains(&impid)),
+                "bid.impid {impid:?} is not one of {imp_ids:?}"
+            );
+
+            let id = bid.pointer("/id").and_then(serde_json::Value::as_str);
+            prop_assert!(id.is_some_and(|id| !bid_ids.contains(&id)), "duplicate bid.id {id:?}");
+            bid_ids.extend(id);
+        }
     }
 }
 
