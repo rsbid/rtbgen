@@ -26,9 +26,10 @@ byte contract.
   `rtbgen::corpus::RESPONSES`.
 - A response `adm` that answers the impression: the HTML banner, the VAST stub and, for native,
   the creative that returns the assets the request marks `required`. A video or audio bid carries
-  `protocol: 3` (VAST 3.0), the version its `adm` declares and one every request format offers;
-  `nurl` and `burl` carry the `${AUCTION_PRICE}` macro so a win or billing notice can report the
-  clearing price.
+  `protocol: 3` (VAST 3.0), the version its `adm` declares and one every request format offers,
+  and runs for the shortest length the impression accepts, with the stub's `<Duration>` stating
+  the same number as `dur`; `nurl` and `burl` carry the `${AUCTION_PRICE}` macro so a win or
+  billing notice can report the clearing price.
 - CLI: `--respond`, `--seats`, `--bids-per-seat`, `--price`, `--nbr`, `--response-degrade`; the
   `--list-profiles` output now names the kind of each request and response profile. A response
   knob is an error without `--respond`, a bid knob is an error for `no_bid`, and `--nbr` is an

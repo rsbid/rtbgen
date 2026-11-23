@@ -133,6 +133,50 @@ fn assert_bid<'value>(
     }
 
     assert_media_type(bid, request, impid, spec);
+    assert_duration(bid, request, impid);
+}
+
+/// The seconds a VAST stub states in its `<Duration>` element.
+fn adm_seconds(adm: &str) -> Option<u64> {
+    let (_, tail) = adm.split_once("<Duration>")?;
+    let (duration, _) = tail.split_once("</Duration>")?;
+    let mut parts = duration.split(':');
+    let hours: u64 = parts.next()?.parse().ok()?;
+    let minutes: u64 = parts.next()?.parse().ok()?;
+    let seconds: u64 = parts.next()?.parse().ok()?;
+
+    let hours = hours.checked_mul(3_600)?;
+    let minutes = minutes.checked_mul(60)?;
+
+    hours.checked_add(minutes)?.checked_add(seconds)
+}
+
+/// The creative length stays inside the impression's window and matches the
+/// `adm`, which is what a parser compares the creative against.
+fn assert_duration(bid: &Value, request: &Value, impid: &str) {
+    let Some(adm) = bid.pointer("/adm").and_then(Value::as_str) else {
+        return;
+    };
+    let Some(stated) = adm_seconds(adm) else {
+        return;
+    };
+
+    let imp = imp_of(request, impid).expect("the bid impression exists");
+    let media = if adm.contains("audio/mp4") { "/audio" } else { "/video" };
+    let window = imp.pointer(media).expect("the impression offers the creative's media");
+    let minimum = window.pointer("/minduration").and_then(Value::as_u64);
+    let maximum = window.pointer("/maxduration").and_then(Value::as_u64);
+
+    if let Some(minimum) = minimum {
+        assert!(stated >= minimum, "the adm runs {stated}s, below minduration {minimum}");
+    }
+    if let Some(maximum) = maximum {
+        assert!(stated <= maximum, "the adm runs {stated}s, above maxduration {maximum}");
+    }
+
+    if let Some(dur) = bid.pointer("/dur").and_then(Value::as_u64) {
+        assert_eq!(dur, stated, "bid.dur and the adm disagree");
+    }
 }
 
 fn assert_media_type(bid: &Value, request: &Value, impid: &str, spec: SpecVersion) {

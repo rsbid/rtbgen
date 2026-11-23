@@ -18,11 +18,14 @@ use crate::response_count::{BidsPerSeat, SeatCount};
 use crate::response_profile::ResponseProfile;
 use crate::rng::Entropy;
 use crate::version::SpecVersion;
-use crate::wire::{Bid, Deal, Imp, RequestModel, ResponseModel, WireCurrency, WireId, WireNumber};
+use crate::wire::{
+    Adm, Bid, Deal, Imp, RequestModel, ResponseModel, VastMedia, WireCurrency, WireId, WireNumber,
+};
 
 const ADM_BANNER: &str = r#"<div data-rtbgen="banner"><a href="https://creative.example/click"><img src="https://creative.example/banner.png" alt=""></a></div>"#;
-const ADM_VIDEO: &str = r#"<VAST version="3.0"><!-- rtbgen VAST stub --><Ad><InLine><AdSystem>rtbgen</AdSystem><AdTitle>Example</AdTitle><Impression><![CDATA[https://creative.example/imp]]></Impression><Creatives><Creative><Linear><Duration>00:00:15</Duration><MediaFiles><MediaFile delivery="progressive" type="video/mp4"><![CDATA[https://creative.example/video.mp4]]></MediaFile></MediaFiles></Linear></Creative></Creatives></InLine></Ad></VAST>"#;
-const ADM_AUDIO: &str = r#"<VAST version="3.0"><!-- rtbgen VAST stub --><Ad><InLine><AdSystem>rtbgen</AdSystem><AdTitle>Example</AdTitle><Impression><![CDATA[https://creative.example/imp]]></Impression><Creatives><Creative><Linear><Duration>00:00:15</Duration><MediaFiles><MediaFile delivery="progressive" type="audio/mp4"><![CDATA[https://creative.example/audio.mp4]]></MediaFile></MediaFiles></Linear></Creative></Creatives></InLine></Ad></VAST>"#;
+
+/// The creative length used when the impression names no duration window.
+const DEFAULT_DURATION: u32 = 15;
 
 /// An image creative, the answer to the `img` asset of
 /// [`DEFAULT_NATIVE_REQUEST`](super::data::DEFAULT_NATIVE_REQUEST).
@@ -277,6 +280,7 @@ fn build_bid(imp: &Imp, config: ResponseConfig, index: u8) -> Bid {
     let deal = imp.pmp().and_then(|pmp| pmp.deals().first());
     let price = config.price.map_or_else(|| derived_price(imp, deal), Price::money);
     let (w, h) = media.dimensions(imp);
+    let duration = media.duration(imp);
     let cat: &'static [&'static str] = if maximals { &["IAB1"] } else { &[] };
     let attr: &'static [CreativeAttribute] =
         if maximals { &[CreativeAttribute::AUDIO_AUTOPLAY] } else { &[] };
@@ -288,7 +292,7 @@ fn build_bid(imp: &Imp, config: ResponseConfig, index: u8) -> Bid {
         nurl: Some("https://track.example/win?price=${AUCTION_PRICE}"),
         burl: maximals.then_some("https://track.example/bill?price=${AUCTION_PRICE}"),
         lurl: maximals.then_some("https://track.example/loss"),
-        adm: Some(media.adm(imp)),
+        adm: Some(media.adm(imp, duration)),
         adid: Some("ad-1"),
         adomain: &["advertiser.example"],
         bundle: maximals.then_some("com.example.app"),
@@ -308,11 +312,23 @@ fn build_bid(imp: &Imp, config: ResponseConfig, index: u8) -> Bid {
         wratio: maximals.then_some(100),
         hratio: maximals.then_some(100),
         exp: maximals.then_some(3_600),
-        dur: media.duration(),
+        dur: duration,
         mtype: Some(media.mtype()),
         slotinpod: maximals.then_some(SlotInPod::NOT_IN_POD),
         ext: maximals.then_some(crate::raw::RawJson::from_static(r#"{"k":1}"#)),
     }
+}
+
+/// Returns the shortest creative length the impression accepts.
+///
+/// `minduration` is the lower bound the exchange states, so a bid at that
+/// length always fits. A window whose bounds disagree (a malformed request)
+/// still yields a positive length: the bid must be total, and `degrade` is the
+/// only way to make the request invalid.
+fn shortest(minimum: Option<u32>, maximum: Option<u32>) -> u32 {
+    let length = minimum.unwrap_or(DEFAULT_DURATION).max(1);
+
+    maximum.map_or(length, |maximum| length.min(maximum.max(1)))
 }
 
 /// Returns the native `adm` that answers the impression's native request.
@@ -376,12 +392,23 @@ impl MediaKind {
         }
     }
 
-    fn adm(self, imp: &Imp) -> &'static str {
+    /// Returns the creative document, with the duration the bid will carry.
+    ///
+    /// A VAST stub states its `<Duration>`, so the stub is built around the
+    /// same number `Bid.dur` gets: a creative that runs 30 seconds while its
+    /// `adm` says 15 is a different ad.
+    fn adm(self, imp: &Imp, duration: Option<u32>) -> Adm {
         match self {
-            Self::Banner => ADM_BANNER,
-            Self::Video => ADM_VIDEO,
-            Self::Audio => ADM_AUDIO,
-            Self::Native => native_adm(imp),
+            Self::Banner => Adm::Text(ADM_BANNER),
+            Self::Video => Adm::Vast {
+                media: VastMedia::Video,
+                duration: duration.unwrap_or(DEFAULT_DURATION),
+            },
+            Self::Audio => Adm::Vast {
+                media: VastMedia::Audio,
+                duration: duration.unwrap_or(DEFAULT_DURATION),
+            },
+            Self::Native => Adm::Text(native_adm(imp)),
         }
     }
 
@@ -398,9 +425,19 @@ impl MediaKind {
         }
     }
 
-    const fn duration(self) -> Option<u32> {
+    /// Returns the creative length, inside the impression's duration window.
+    ///
+    /// `Bid.dur` below `imp.video.minduration` or above `maxduration` is a
+    /// creative the exchange did not ask for, so the bid takes the shortest
+    /// length the impression accepts and answers with that.
+    fn duration(self, imp: &Imp) -> Option<u32> {
         match self {
-            Self::Video | Self::Audio => Some(15),
+            Self::Video => {
+                imp.video().map(|video| shortest(video.minduration(), video.maxduration()))
+            }
+            Self::Audio => {
+                imp.audio().map(|audio| shortest(audio.minduration(), audio.maxduration()))
+            }
             Self::Banner | Self::Native => None,
         }
     }
@@ -472,10 +509,11 @@ mod tests {
         let bid = json.pointer("/seatbid/0/bid/0").expect("one bid");
 
         assert_eq!(bid.pointer("/mtype").and_then(Value::as_u64), Some(3));
-        assert_eq!(bid.pointer("/dur").and_then(Value::as_u64), Some(15));
+        assert_eq!(bid.pointer("/dur").and_then(Value::as_u64), Some(5));
         assert_eq!(bid.pointer("/protocol").and_then(Value::as_u64), Some(3));
         let adm = bid.pointer("/adm").and_then(Value::as_str).expect("an adm");
         assert!(adm.contains("audio/mp4"), "{adm}");
+        assert!(adm.contains("<Duration>00:00:05</Duration>"), "{adm}");
     }
 
     #[test]

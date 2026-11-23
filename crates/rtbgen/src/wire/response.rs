@@ -17,8 +17,8 @@ use crate::ids::{BidId, BidResponseId, DealId, ImpId, RequestId, SeatId};
 use crate::raw::RawJson;
 use crate::version::SpecVersion;
 use crate::write::{
-    Object, object, option_id, option_number, option_number_array, option_raw, option_string,
-    option_string_array,
+    Object, escape_string, field_string, object, option_id, option_number, option_number_array,
+    option_raw, option_string, option_string_array,
 };
 
 /// The top-level bid response.
@@ -279,6 +279,76 @@ impl BidList {
     }
 }
 
+/// The creative document of a bid: `Bid.adm`.
+///
+/// A fixed document is written verbatim. A VAST stub has one variable — the
+/// creative duration, which must equal `Bid.dur` — so the writer emits the
+/// template around that number instead of the generator allocating a string.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Adm {
+    /// A complete document: banner HTML, native JSON, a test fixture.
+    Text(&'static str),
+    /// A VAST 3.0 stub of `duration` seconds.
+    Vast { media: VastMedia, duration: u32 },
+}
+
+/// The media file a VAST stub advertises.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum VastMedia {
+    /// A progressive `video/mp4` file.
+    Video,
+    /// A progressive `audio/mp4` file.
+    Audio,
+}
+
+/// A VAST 3.0 stub up to the `<Duration>` element.
+const VAST_HEAD: &str = r#"<VAST version="3.0"><!-- rtbgen VAST stub --><Ad><InLine><AdSystem>rtbgen</AdSystem><AdTitle>Example</AdTitle><Impression><![CDATA[https://creative.example/imp]]></Impression><Creatives><Creative><Linear><Duration>"#;
+
+impl VastMedia {
+    /// The rest of the stub; only the media file differs.
+    const fn tail(self) -> &'static str {
+        match self {
+            Self::Video => {
+                r#"</Duration><MediaFiles><MediaFile delivery="progressive" type="video/mp4"><![CDATA[https://creative.example/video.mp4]]></MediaFile></MediaFiles></Linear></Creative></Creatives></InLine></Ad></VAST>"#
+            }
+            Self::Audio => {
+                r#"</Duration><MediaFiles><MediaFile delivery="progressive" type="audio/mp4"><![CDATA[https://creative.example/audio.mp4]]></MediaFile></MediaFiles></Linear></Creative></Creatives></InLine></Ad></VAST>"#
+            }
+        }
+    }
+}
+
+impl Adm {
+    /// Writes the `adm` key and its escaped JSON string.
+    fn write_field<W: fmt::Write>(self, f: &mut Object<'_, W>) -> fmt::Result {
+        match self {
+            Self::Text(text) => field_string(f, "adm", text),
+            Self::Vast { media, duration } => {
+                f.key("adm")?;
+                let out = f.out();
+                out.write_char('"')?;
+                escape_string(out, VAST_HEAD)?;
+                write_duration(out, duration)?;
+                escape_string(out, media.tail())?;
+                out.write_char('"')
+            }
+        }
+    }
+}
+
+/// Writes `HH:MM:SS`, the duration format VAST and `OpenRTB` both use.
+#[expect(
+    clippy::integer_division,
+    reason = "a clock reading is an integer decomposition: hours, minutes, seconds"
+)]
+fn write_duration<W: fmt::Write>(out: &mut W, seconds: u32) -> fmt::Result {
+    let hours = seconds / 3_600;
+    let minutes = (seconds % 3_600) / 60;
+    let rest = seconds % 60;
+
+    write!(out, "{hours:02}:{minutes:02}:{rest:02}")
+}
+
 /// One bid.
 #[expect(
     clippy::field_scoped_visibility_modifiers,
@@ -292,7 +362,7 @@ pub(crate) struct Bid {
     pub(crate) nurl: Option<&'static str>,
     pub(crate) burl: Option<&'static str>,
     pub(crate) lurl: Option<&'static str>,
-    pub(crate) adm: Option<&'static str>,
+    pub(crate) adm: Option<Adm>,
     pub(crate) adid: Option<&'static str>,
     pub(crate) adomain: &'static [&'static str],
     pub(crate) bundle: Option<&'static str>,
@@ -321,7 +391,7 @@ pub(crate) struct Bid {
 setters!(Bid {
     set_price => price: Option<WireNumber>,
     set_nurl => nurl: Option<&'static str>,
-    set_adm => adm: Option<&'static str>,
+    set_adm => adm: Option<Adm>,
     set_dealid => dealid: Option<WireId<DealId>>,
     set_w => w: Option<i32>,
     set_mtype => mtype: Option<MType>,
@@ -332,7 +402,7 @@ impl Bid {
         self.id
     }
 
-    pub(crate) const fn adm(&self) -> Option<&'static str> {
+    pub(crate) const fn adm(&self) -> Option<Adm> {
         self.adm
     }
 
@@ -367,7 +437,9 @@ impl Bid {
         option_string(f, "nurl", self.nurl)?;
         option_string(f, "burl", self.burl)?;
         option_string(f, "lurl", self.lurl)?;
-        option_string(f, "adm", self.adm)?;
+        if let Some(adm) = self.adm {
+            adm.write_field(f)?;
+        }
         option_string(f, "adid", self.adid)?;
         option_string_array(f, "adomain", self.adomain)?;
         option_string(f, "bundle", self.bundle)?;
@@ -412,7 +484,7 @@ impl Bid {
             nurl: Some("https://track.example/win"),
             burl: Some("https://track.example/bill"),
             lurl: Some("https://track.example/loss"),
-            adm: Some("<div>ad</div>"),
+            adm: Some(Adm::Text("<div>ad</div>")),
             adid: Some("ad-1"),
             adomain: &["advertiser.example"],
             bundle: Some("com.example.app"),
@@ -447,7 +519,7 @@ mod tests {
 
     use std::string::String;
 
-    use super::{Bid, ResponseModel};
+    use super::{Adm, Bid, ResponseModel, VastMedia};
     use crate::ids::{BidResponseId, RequestId, SeatId};
     use crate::version::SpecVersion;
     use crate::wire::WireId;
@@ -516,6 +588,32 @@ mod tests {
             value.pointer("/seatbid/0/bid/0/id").and_then(serde_json::Value::as_str),
             Some("bid-1")
         );
+    }
+
+    #[test]
+    fn a_vast_stub_states_the_bid_duration() {
+        let mut model = ResponseModel::default();
+        model.set_id(WireId::id(RequestId::default()));
+        model.seats_mut().push_seat(SeatId::new(1));
+        let bid = Bid {
+            adm: Some(Adm::Vast { media: VastMedia::Video, duration: 95 }),
+            dur: Some(95),
+            ..Bid::maximal()
+        };
+        model.seats_mut().push_bid(0, &bid);
+
+        let mut out = String::new();
+        crate::write::response(&mut out, &model, SpecVersion::V26)
+            .expect("a String sink cannot fail");
+        let value: serde_json::Value = serde_json::from_str(&out).expect("valid JSON");
+        let adm = value
+            .pointer("/seatbid/0/bid/0/adm")
+            .and_then(serde_json::Value::as_str)
+            .expect("the bid has an adm");
+
+        assert!(adm.contains("<Duration>00:01:35</Duration>"), "{adm}");
+        assert!(adm.contains(r#"<VAST version="3.0">"#), "{adm}");
+        assert!(adm.contains("video/mp4"), "{adm}");
     }
 
     #[test]

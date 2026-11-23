@@ -34,7 +34,7 @@ pub(crate) use imp::{Imp, ImpList};
 pub(crate) use media::{Banner, BannerList, Native, Video};
 pub(crate) use party::{App, Device, Geo, Publisher, Site, User};
 pub(crate) use request::RequestModel;
-pub(crate) use response::{Bid, ResponseModel};
+pub(crate) use response::{Adm, Bid, ResponseModel, VastMedia};
 
 /// The exchange's impression cap, shared by `MultiImp` and `degrade`.
 pub(crate) const MAX_IMPRESSIONS: usize = 3;

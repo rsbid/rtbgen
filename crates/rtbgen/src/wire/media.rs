@@ -196,6 +196,16 @@ impl Video {
         self.h
     }
 
+    /// Returns the shortest creative the impression accepts.
+    pub(crate) const fn minduration(&self) -> Option<u32> {
+        self.minduration
+    }
+
+    /// Returns the longest creative the impression accepts.
+    pub(crate) const fn maxduration(&self) -> Option<u32> {
+        self.maxduration
+    }
+
     pub(crate) fn write<W: fmt::Write>(
         &self,
         f: &mut Object<'_, W>,
@@ -274,6 +284,16 @@ pub(crate) struct Audio {
 }
 
 impl Audio {
+    /// Returns the shortest creative the impression accepts.
+    pub(crate) const fn minduration(&self) -> Option<u32> {
+        self.minduration
+    }
+
+    /// Returns the longest creative the impression accepts.
+    pub(crate) const fn maxduration(&self) -> Option<u32> {
+        self.maxduration
+    }
+
     pub(crate) fn write<W: fmt::Write>(&self, f: &mut Object<'_, W>) -> fmt::Result {
         option_string_array(f, "mimes", self.mimes)?;
         option_number(f, "minduration", self.minduration)?;

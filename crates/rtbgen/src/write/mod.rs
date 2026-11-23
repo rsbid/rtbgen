@@ -225,7 +225,15 @@ pub(crate) fn option_raw<W: fmt::Write>(
 /// Writes a JSON string, escaping exactly the characters the contract names.
 pub(crate) fn json_string<W: fmt::Write>(out: &mut W, value: &str) -> fmt::Result {
     out.write_char('"')?;
+    escape_string(out, value)?;
+    out.write_char('"')
+}
 
+/// Writes the escaped contents of a JSON string, without the quotes.
+///
+/// [`json_string`] is this plus the quotes; a writer that has to interpolate a
+/// number into a string (the VAST stub's duration) uses both around the value.
+pub(crate) fn escape_string<W: fmt::Write>(out: &mut W, value: &str) -> fmt::Result {
     for character in value.chars() {
         match character {
             '"' => out.write_str("\\\"")?,
@@ -242,7 +250,7 @@ pub(crate) fn json_string<W: fmt::Write>(out: &mut W, value: &str) -> fmt::Resul
         }
     }
 
-    out.write_char('"')
+    Ok(())
 }
 
 /// Writes an escaped string array.
