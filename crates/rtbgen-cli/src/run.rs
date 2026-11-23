@@ -29,7 +29,9 @@ OPTIONS:
     --degrade <PERCENT>   one spec violation in about PERCENT% of requests (0..=100)
     --include-deprecated  also emit fields the target revision deprecated (off by default)
     --respond <NAME>      also write a bid response: banner_bid, video_bid, native_bid,
-                          deal_bid, multi_seat, no_bid, maximal_response
+                          deal_bid, multi_seat, no_bid, maximal_response; the request profile
+                          must carry it (video_bid wants site_video, native_bid site_native,
+                          deal_bid pmp_deals, multi_seat multi_imp)
     --seats <N>           upper bound on response seats (1..=3; needs --respond)
     --bids-per-seat <N>   upper bound on bids in one response seat (1..=3; needs --respond)
     --price <CPM>         price of every response bid (needs --respond)
@@ -85,6 +87,28 @@ fn build(generate: &Generate, seed: Seed) -> Request {
     builder.build()
 }
 
+/// The request profile a response profile is designed for.
+///
+/// This is the CLI's suggestion when a pair is incompatible, so it names the
+/// same profiles as the `--profile` flag; the library itself never pairs a
+/// response with a request behind the caller's back.
+const fn request_profile_for(profile: ResponseProfile) -> Profile {
+    match profile {
+        ResponseProfile::VideoBid => Profile::SiteVideo,
+        ResponseProfile::NativeBid => Profile::SiteNative,
+        ResponseProfile::DealBid => Profile::PmpDeals,
+        ResponseProfile::MultiSeat => Profile::MultiImp,
+        // `banner_bid` needs the banner the default profile carries; `no_bid`
+        // and `maximal_response` fit the default request too.
+        ResponseProfile::BannerBid | ResponseProfile::NoBid | ResponseProfile::MaximalResponse => {
+            Profile::SiteDisplay
+        }
+        // A profile added later still needs a request; any profile carries a
+        // no-bid, and a wrong pairing fails with the same error the hint fixes.
+        _ => Profile::Sparse,
+    }
+}
+
 #[expect(
     clippy::large_stack_frames,
     reason = "the request and response are fixed-capacity, allocation-free models"
@@ -94,9 +118,11 @@ fn respond(generate: &Generate, request: &Request, seed: Seed) -> Result<Option<
         return Ok(None);
     };
 
-    let mut builder = request
-        .respond(profile, seed)
-        .map_err(|error| Error::Incompatible(error.to_string().into()))?;
+    let mut builder = request.respond(profile, seed).map_err(|error| {
+        Error::Incompatible(
+            std::format!("{error}; use `--profile {}`", request_profile_for(profile).name()).into(),
+        )
+    })?;
 
     if let Some(seats) = generate.seats {
         builder = builder.seats(seats);
@@ -280,10 +306,11 @@ fn check_fixture(
 
 #[cfg(test)]
 mod tests {
-    use rtbgen::{DeprecatedFields, Privacy, Profile, Seed};
+    use rtbgen::{DeprecatedFields, Privacy, Profile, ResponseProfile, Seed};
 
-    use super::build;
+    use super::{build, respond};
     use crate::args::Generate;
+
     #[test]
     fn the_privacy_knob_reaches_the_cli_request() {
         let generate = Generate { privacy: Some(Privacy::Coppa), ..Generate::default() };
@@ -296,6 +323,22 @@ mod tests {
     #[test]
     fn the_help_lists_the_deprecated_fields_flag() {
         assert!(super::HELP.contains("--include-deprecated"), "the flag is undocumented");
+    }
+
+    #[test]
+    fn an_incompatible_response_names_the_request_profile() {
+        let generate = Generate {
+            profile: Profile::SiteDisplay,
+            respond: Some(ResponseProfile::VideoBid),
+            ..Generate::default()
+        };
+        let request = build(&generate, Seed::new(0));
+        let Some(error) = respond(&generate, &request, Seed::new(0)).err() else {
+            return;
+        };
+        let message = error.to_string();
+
+        assert!(message.contains("--profile site_video"), "{message}");
     }
 
     #[test]
@@ -315,11 +358,11 @@ mod tests {
     fn the_respond_flag_writes_a_consistent_response() {
         let generate = Generate {
             profile: Profile::PmpDeals,
-            respond: Some(rtbgen::ResponseProfile::DealBid),
+            respond: Some(ResponseProfile::DealBid),
             ..Generate::default()
         };
         let request = build(&generate, Seed::new(5));
-        let response = super::respond(&generate, &request, Seed::new(5));
+        let response = respond(&generate, &request, Seed::new(5));
         let Ok(Some(response)) = response else {
             return;
         };

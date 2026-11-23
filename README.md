@@ -338,6 +338,11 @@ rtbgen corpus --verify
 it the documents go to stdout, one per line. `--list-profiles` prints the kind of every request
 and response profile.
 
+`--respond` needs a request profile that can carry the response: `video_bid` wants
+`--profile site_video`, `native_bid` wants `site_native`, `deal_bid` wants `pmp_deals` and
+`multi_seat` wants `multi_imp`. The default `site_display` carries `banner_bid` and `no_bid`; an
+incompatible pair exits non-zero and names the profile to add.
+
 ## Roadmap
 
 0.1.0 is the first public release: the request profiles, the `degrade` knob, the privacy

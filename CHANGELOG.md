@@ -30,7 +30,9 @@ byte contract.
 - CLI: `--respond`, `--seats`, `--bids-per-seat`, `--price`, `--nbr`, `--response-degrade`; the
   `--list-profiles` output now names the kind of each request and response profile. A response
   knob is an error without `--respond`, a bid knob is an error for `no_bid`, and `--nbr` is an
-  error for a profile that carries bids, so no flag is silently ignored.
+  error for a profile that carries bids, so no flag is silently ignored. An incompatible pair
+  exits non-zero and names the request profile to add: `--respond video_bid` suggests
+  `--profile site_video`.
 - `Cpm`, the shared money type behind `Floor` and `Price`: `Floor::with_amount` and
   `Price::with_amount` take it, `amount()` returns it, and `Floor::cpm`/`Price::cpm` are the only
   float inputs. Both convert to the integer model immediately.

@@ -277,6 +277,7 @@ fn an_incompatible_response_is_an_error() {
         "{}",
         stderr(&output)
     );
+    assert!(stderr(&output).contains("use `--profile site_display`"), "{}", stderr(&output));
     assert!(stderr(&output).contains("try `rtbgen --help`"), "{}", stderr(&output));
 }
 
