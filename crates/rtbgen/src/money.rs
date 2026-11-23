@@ -36,7 +36,7 @@ fn truncated_to_u64(value: f64) -> u64 {
 ///
 /// The wire model never holds an `f64`: a float is parsed once, at the builder
 /// boundary, and converted into this integer representation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Money(i64);
 
 impl Money {
@@ -71,8 +71,7 @@ impl Money {
         Self(i64::try_from(truncated_to_u64(capped)).unwrap_or(i64::MAX))
     }
 
-    /// Returns the scaled integer representation; used by the money tests.
-    #[cfg(test)]
+    /// Returns the scaled integer representation.
     #[must_use]
     pub(crate) const fn scaled(self) -> i64 {
         self.0

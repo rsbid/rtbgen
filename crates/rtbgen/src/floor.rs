@@ -53,7 +53,7 @@ impl Floor {
 
     /// Returns the currency.
     #[must_use]
-    pub(crate) const fn currency(self) -> Currency {
+    pub const fn currency(self) -> Currency {
         self.currency
     }
 }

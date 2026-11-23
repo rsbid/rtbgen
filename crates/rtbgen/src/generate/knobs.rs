@@ -14,7 +14,10 @@ use crate::flag::Flag;
 use crate::ids::DealId;
 use crate::money::Money;
 use crate::rng::{Entropy, Share};
-use crate::wire::{Deal, DealList, Pmp, RequestModel, User, WireCurrency, WireNumber};
+use crate::wire::{
+    Currencies, Deal, DealList, MAX_INLINE_CURRENCIES, Pmp, RequestModel, User, WireCurrency,
+    WireNumber,
+};
 
 use super::Config;
 use super::data::{ADV_DOMAINS, DEAL_AT, DEAL_FLOORS, DEFAULT_GEO, DEFAULT_IFA, FLOORS, IPS};
@@ -80,6 +83,47 @@ pub(super) fn apply_knobs(model: &mut RequestModel, config: &Config) {
         let list = build_fixed_deals(deals.count());
         for imp in model.impressions_mut().iter_mut() {
             imp.set_pmp(Some(Pmp::new(Flag::Yes, &list)));
+        }
+    }
+
+    // A non-USD floor must be the currency the response bids in, and every
+    // floor inside the impression (deals included) must share it, otherwise
+    // `price >= floor` would compare amounts in different currencies.
+    if let Some(floor) = config.floor()
+        && floor.currency() != Currency::USD
+    {
+        apply_floor_currency(model, floor.currency());
+    }
+}
+
+/// Advertises `currency` first and moves every deal floor into it.
+///
+/// The default floors are already USD, so a USD floor is a no-op and existing
+/// USD-floor bytes do not depend on the knob. The advertised list is built
+/// without allocating: the floor currency first, then the profile's codes.
+fn apply_floor_currency(model: &mut RequestModel, currency: Currency) {
+    let mut values = [currency; MAX_INLINE_CURRENCIES];
+    let mut len = 1_u8;
+
+    if let Some(advertised) = model.currencies() {
+        for code in advertised {
+            if *code != currency
+                && usize::from(len) < MAX_INLINE_CURRENCIES
+                && let Some(slot) = values.get_mut(usize::from(len))
+            {
+                *slot = *code;
+                len = len.saturating_add(1);
+            }
+        }
+    }
+
+    model.set_cur(Currencies::inline(values, len));
+
+    for imp in model.impressions_mut().iter_mut() {
+        if let Some(pmp) = imp.pmp_mut() {
+            for deal in pmp.deals_mut().iter_mut() {
+                deal.set_bidfloorcur(Some(currency));
+            }
         }
     }
 }

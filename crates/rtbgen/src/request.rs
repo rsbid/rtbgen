@@ -5,6 +5,7 @@ use alloc::string::String;
 
 use crate::builder::RequestBuilder;
 use crate::degrade::{DegradeRate, Mutation};
+use crate::deprecated::DeprecatedFields;
 use crate::generate::{self, Config, Generated};
 use crate::profile::Profile;
 use crate::response::{IncompatibleResponse, ResponseBuilder};
@@ -26,6 +27,7 @@ pub struct Request {
     profile: Profile,
     seed: Option<Seed>,
     spec: SpecVersion,
+    deprecated: DeprecatedFields,
     model: RequestModel,
     mutation: Option<Mutation>,
 }
@@ -43,7 +45,14 @@ impl Request {
         spec: SpecVersion,
         generated: &Generated,
     ) -> Self {
-        Self { profile, seed, spec, model: *generated.model(), mutation: generated.mutation() }
+        Self {
+            profile,
+            seed,
+            spec,
+            deprecated: generated.deprecated_fields(),
+            model: *generated.model(),
+            mutation: generated.mutation(),
+        }
     }
 
     /// Returns the wire model; used by the response generator.
@@ -129,6 +138,15 @@ impl Request {
     #[must_use]
     pub const fn spec(&self) -> SpecVersion {
         self.spec
+    }
+
+    /// Returns the deprecated-field policy the request was built with.
+    ///
+    /// The response inherits it: under 2.6 the default writes `Bid.apis` and
+    /// omits the deprecated `Bid.api`, and `Include` writes both.
+    #[must_use]
+    pub const fn deprecated_fields(&self) -> DeprecatedFields {
+        self.deprecated
     }
 
     /// Returns the deliberate violation the request carries, if any.

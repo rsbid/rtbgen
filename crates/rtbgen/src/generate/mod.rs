@@ -34,7 +34,7 @@ use crate::version::SpecVersion;
 use crate::wire::RequestModel;
 
 pub(crate) use response::{
-    GeneratedResponse, ResponseConfig, build as build_response, incompatible_reason,
+    GeneratedResponse, ResponseConfig, build as build_response, incompatible_reason, required_floor,
 };
 
 /// The resolved builder configuration.
@@ -147,6 +147,7 @@ impl Config {
 pub(crate) struct Generated {
     model: RequestModel,
     mutation: Option<Mutation>,
+    deprecated: DeprecatedFields,
 }
 
 impl Generated {
@@ -158,6 +159,14 @@ impl Generated {
     /// Returns the mutation the request carries, if any.
     pub(crate) const fn mutation(&self) -> Option<Mutation> {
         self.mutation
+    }
+
+    /// Returns the deprecated-field policy the body was built with.
+    ///
+    /// The response inherits it, so a policy the model applied is not lost
+    /// between the request and the response.
+    pub(crate) const fn deprecated_fields(&self) -> DeprecatedFields {
+        self.deprecated
     }
 }
 
@@ -195,7 +204,7 @@ pub(crate) fn build_with(
     let mutation =
         degrade::apply(&mut model, config.degrade_rate(), config.spec_version(), entropy);
 
-    Generated { model, mutation }
+    Generated { model, mutation, deprecated: config.deprecated_fields() }
 }
 
 #[cfg(test)]

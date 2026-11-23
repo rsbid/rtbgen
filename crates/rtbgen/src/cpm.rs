@@ -16,7 +16,7 @@ use crate::money::Money;
 /// `NaN` and negative values collapse to zero, positive infinity and amounts
 /// above one million CPM clamp to the maximum, and the result is rounded half
 /// up.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Cpm(Money);
 
 impl Cpm {

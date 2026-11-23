@@ -151,14 +151,11 @@ impl fmt::Display for QagMediaRating {
 /// The position of a bid inside an ad pod: `Bid.slotinpod`.
 ///
 /// These are the `OpenRTB` 2.6 codes. The values are carried by the model and
-/// written only under 2.6.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// written only under 2.6. The generator does not emit the field because the
+/// request model has no pod fields; `0` means "any ad in the pod", not "not in
+/// a pod".
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct SlotInPod(u16);
-
-impl SlotInPod {
-    /// `0`: the bid is not in a pod.
-    pub(crate) const NOT_IN_POD: Self = Self(0);
-}
 
 impl fmt::Display for SlotInPod {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -177,6 +174,32 @@ pub(crate) struct CreativeAttribute(u16);
 impl CreativeAttribute {
     /// `1`: audio ad that starts playing automatically.
     pub(crate) const AUDIO_AUTOPLAY: Self = Self(1);
+
+    /// `2`: audio ad that starts only after the user initiates playback.
+    pub(crate) const AUDIO_USER_INITIATED: Self = Self(2);
+
+    /// `3`: expandable ad that expands without user interaction.
+    pub(crate) const EXPANDABLE_AUTOMATIC: Self = Self(3);
+
+    /// `6`: in-banner video that starts playing automatically.
+    pub(crate) const IN_BANNER_VIDEO_AUTOPLAY: Self = Self(6);
+
+    /// `12`: text-only creative.
+    pub(crate) const TEXT_ONLY: Self = Self(12);
+
+    /// `15`: the creative provides an audio on/off control.
+    pub(crate) const AUDIO_ON_OFF_BUTTON: Self = Self(15);
+
+    /// `16`: the creative provides a skip control.
+    pub(crate) const SKIP_BUTTON: Self = Self(16);
+
+    /// `18`: responsive, sizeless or fluid creative.
+    pub(crate) const RESPONSIVE: Self = Self(18);
+
+    /// Returns the numeric code shared with `BlockedCreativeAttribute`.
+    pub(crate) const fn value(self) -> u16 {
+        self.0
+    }
 }
 
 impl fmt::Display for CreativeAttribute {
@@ -201,7 +224,7 @@ mod tests {
         assert_eq!(MType::BANNER.to_string(), "1");
         assert_eq!(MType::NATIVE.to_string(), "4");
         assert_eq!(QagMediaRating::ALL_AUDIENCES.to_string(), "1");
-        assert_eq!(SlotInPod::NOT_IN_POD.to_string(), "0");
+        assert_eq!(SlotInPod::default().to_string(), "0");
         assert_eq!(CreativeAttribute::AUDIO_AUTOPLAY.to_string(), "1");
     }
 

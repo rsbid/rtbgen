@@ -35,6 +35,16 @@ impl BlockedCreativeAttribute {
 
     /// A blocked audio ad that starts only after a user action.
     pub(crate) const AUDIO_USER_INITIATED: Self = Self(2);
+
+    /// Returns the numeric code shared with `CreativeAttribute`.
+    ///
+    /// The block list and the positive list are distinct types so a call site
+    /// cannot mix them, but the codes come from the same `AdCOM` list. The
+    /// generator needs the comparison to pick an attribute the bid is allowed
+    /// to carry.
+    pub(crate) const fn value(self) -> u16 {
+        self.0
+    }
 }
 
 impl fmt::Display for BlockedCreativeAttribute {
@@ -70,6 +80,9 @@ impl fmt::Display for ExpandableDirection {
 pub(crate) struct ApiFramework(u16);
 
 impl ApiFramework {
+    /// `VPAID` 2.0.
+    pub(crate) const VPAID_2: Self = Self(2);
+
     /// `MRAID` 1.0.
     pub(crate) const MRAID_1: Self = Self(3);
 
@@ -122,6 +135,12 @@ impl Protocol {
 
     /// `VAST` 4.0.
     pub(crate) const VAST_4_0: Self = Self(7);
+
+    /// `DAAST` 1.0.
+    pub(crate) const DAAST_1_0: Self = Self(9);
+
+    /// `DAAST` 1.0 Wrapper.
+    pub(crate) const DAAST_1_0_WRAPPER: Self = Self(10);
 }
 
 impl fmt::Display for Protocol {

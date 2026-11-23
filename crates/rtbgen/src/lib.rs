@@ -220,7 +220,7 @@ pub use price::Price;
 pub use privacy::{Consent, Privacy, UnknownPrivacy};
 pub use profile::{Profile, UnknownProfile};
 pub use request::Request;
-pub use response::{IncompatibleResponse, Response, ResponseBuilder, pair};
+pub use response::{IncompatibleResponse, PriceBelowFloor, Response, ResponseBuilder, pair};
 pub use response_count::{BidsPerSeat, SeatCount};
 pub use response_profile::{ResponseProfile, UnknownResponseProfile};
 pub use rng::{BytesEntropy, Entropy, RngEntropy, Share, Span};

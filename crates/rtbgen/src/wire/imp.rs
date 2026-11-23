@@ -121,6 +121,11 @@ impl Imp {
         self.pmp.as_ref()
     }
 
+    /// Returns the private marketplace for mutation, when it has one.
+    pub(crate) const fn pmp_mut(&mut self) -> Option<&mut Pmp> {
+        self.pmp.as_mut()
+    }
+
     /// Returns the impression floor, when it is a number.
     pub(crate) const fn bidfloor(&self) -> Option<Money> {
         match self.bidfloor {

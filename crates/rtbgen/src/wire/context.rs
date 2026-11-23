@@ -34,6 +34,11 @@ impl Pmp {
         &self.deals
     }
 
+    /// Returns the deals for mutation.
+    pub(crate) const fn deals_mut(&mut self) -> &mut DealList {
+        &mut self.deals
+    }
+
     pub(crate) fn write<W: fmt::Write>(&self, f: &mut Object<'_, W>) -> fmt::Result {
         option_number(f, "private_auction", self.private_auction)?;
         self.deals.write(f, "deals")?;
@@ -144,6 +149,11 @@ impl DealList {
             return None;
         }
         self.items.first()
+    }
+
+    /// Iterates over the deals for mutation.
+    pub(crate) fn iter_mut(&mut self) -> impl Iterator<Item = &mut Deal> {
+        self.items.iter_mut().take(usize::from(self.len))
     }
 
     pub(crate) fn push(&mut self, deal: &Deal) {

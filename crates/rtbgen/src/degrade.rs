@@ -402,6 +402,8 @@ pub enum ResponseMutation {
     WidthNotFromRequest,
     /// An `nurl` that is not a URL.
     NurlInvalid,
+    /// A `price` below the floor of the bid's impression.
+    PriceBelowFloor,
 }
 
 impl ResponseMutation {
@@ -422,6 +424,7 @@ impl ResponseMutation {
         Self::NbrMissing,
         Self::WidthNotFromRequest,
         Self::NurlInvalid,
+        Self::PriceBelowFloor,
     ];
 
     /// The stable name used by the corpus manifest and the command line.
@@ -440,6 +443,7 @@ impl ResponseMutation {
             Self::NbrMissing => "nbr_missing",
             Self::WidthNotFromRequest => "width_not_from_request",
             Self::NurlInvalid => "nurl_invalid",
+            Self::PriceBelowFloor => "price_below_floor",
         }
     }
 
@@ -462,6 +466,9 @@ impl ResponseMutation {
             Self::DuplicateBidIds => model.bid_count() >= 2,
             Self::NbrWithSeatBid => model.bid_count() > 0 && model.nbr().is_none(),
             Self::NbrMissing => model.bid_count() == 0 && model.nbr().is_some(),
+            Self::PriceBelowFloor => {
+                model.first_bid().is_some_and(|bid| bid_floor(request, bid).is_some())
+            }
         }
     }
 
@@ -527,8 +534,36 @@ impl ResponseMutation {
                     bid.set_nurl(Some("not a url"));
                 }
             }
+            Self::PriceBelowFloor => {
+                let Some(floor) = model.first_bid().and_then(|bid| bid_floor(request, bid)) else {
+                    return;
+                };
+                let below = Money::from_scaled(floor.scaled().saturating_sub(1));
+
+                if let Some(bid) = model.first_bid_mut() {
+                    bid.set_price(Some(WireNumber::number(below)));
+                }
+            }
         }
     }
+}
+
+/// Returns the positive floor the bid's impression demands, when it has one.
+///
+/// The generator attaches the first deal of the impression to the bid, so the
+/// deal floor is part of the requirement. A floor of zero is not a boundary the
+/// mutation can go below without also making the price negative, which is
+/// [`ResponseMutation::PriceNegative`]'s defect.
+fn bid_floor(request: &RequestModel, bid: &Bid) -> Option<Money> {
+    let impid = bid.impid();
+    let imp = request.impressions().iter().find(|imp| imp.id() == impid)?;
+    let deal_floor = imp
+        .pmp()
+        .and_then(|pmp| pmp.deals().first().and_then(crate::wire::Deal::bidfloor))
+        .unwrap_or(Money::from_scaled(0));
+    let floor = imp.bidfloor().unwrap_or(Money::from_scaled(0)).max(deal_floor);
+
+    (floor.scaled() > 0).then_some(floor)
 }
 
 /// Returns a currency the request does not advertise.

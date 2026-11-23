@@ -126,6 +126,11 @@ fn assert_bid<'value>(
     let price = bid.pointer("/price").and_then(Value::as_f64).expect("a numeric price");
     assert!(price >= 0.0_f64, "a negative price");
 
+    let floor = bid_floor(request, impid);
+    assert!(price >= floor, "price {price} is below the floor {floor}");
+
+    assert_request_restrictions(bid, request, impid);
+
     let adm = bid.pointer("/adm").and_then(Value::as_str).expect("bid.adm");
     if bid.pointer("/mtype").and_then(Value::as_u64) == Some(4) {
         let native: Value = serde_json::from_str(adm).expect("a native adm is JSON");
@@ -134,6 +139,185 @@ fn assert_bid<'value>(
 
     assert_media_type(bid, request, impid, spec);
     assert_duration(bid, request, impid);
+}
+
+/// The largest floor the bid must respect, from the request JSON.
+fn bid_floor(request: &Value, impid: &str) -> f64 {
+    let Some(imp) = imp_of(request, impid) else {
+        return 0.0_f64;
+    };
+    let floor = imp.pointer("/bidfloor").and_then(Value::as_f64).unwrap_or(0.0_f64);
+    let deal = imp.pointer("/pmp/deals/0/bidfloor").and_then(Value::as_f64).unwrap_or(0.0_f64);
+
+    floor.max(deal)
+}
+
+/// The media object the bid answers, from `mtype` or, under 2.5, from `adm`.
+fn media_of_bid(bid: &Value) -> Option<&'static str> {
+    match bid.pointer("/mtype").and_then(Value::as_u64) {
+        Some(1) => Some("banner"),
+        Some(2) => Some("video"),
+        Some(3) => Some("audio"),
+        Some(4) => Some("native"),
+        _ => {
+            let adm = bid.pointer("/adm").and_then(Value::as_str)?;
+            if adm.contains("type=\"audio/mp4\"") {
+                Some("audio")
+            } else if adm.contains("type=\"video/mp4\"") {
+                Some("video")
+            } else if adm.trim_start().starts_with('<') {
+                Some("banner")
+            } else {
+                Some("native")
+            }
+        }
+    }
+}
+
+/// Checks that the bid honours the request's block lists and its media offer.
+fn assert_request_restrictions(bid: &Value, request: &Value, impid: &str) {
+    let imp = imp_of(request, impid).expect("the bid impression exists");
+    let Some(media) = media_of_bid(bid) else {
+        return;
+    };
+
+    assert_blocked_categories(bid, request);
+    assert_blocked_domains(bid, request);
+    assert_bundle(bid, request);
+
+    if let Some(media_object) = imp.pointer(&std::format!("/{media}")) {
+        assert_media_attributes(bid, media_object, media);
+        assert_media_apis(bid, media_object, media);
+        assert_media_mimes(bid, media_object, media);
+    }
+}
+
+fn assert_blocked_categories(bid: &Value, request: &Value) {
+    let bcat: Vec<&str> = request
+        .pointer("/bcat")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+
+    for cat in bid
+        .pointer("/cat")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+    {
+        assert!(!bcat.contains(&cat), "bid.cat {cat} is blocked by request.bcat");
+    }
+}
+
+fn assert_blocked_domains(bid: &Value, request: &Value) {
+    let badv: Vec<&str> = request
+        .pointer("/badv")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+
+    for domain in bid
+        .pointer("/adomain")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+    {
+        assert!(!badv.contains(&domain), "bid.adomain {domain} is blocked by request.badv");
+    }
+}
+
+fn assert_bundle(bid: &Value, request: &Value) {
+    let Some(bundle) = bid.pointer("/bundle").and_then(Value::as_str) else {
+        return;
+    };
+
+    assert!(request.get("app").is_some(), "a site request got bid.bundle {bundle}");
+    let blocked = request
+        .pointer("/bapp")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .any(|app| app == bundle);
+    assert!(!blocked, "bid.bundle {bundle} is blocked by request.bapp");
+}
+
+fn assert_media_attributes(bid: &Value, media_object: &Value, media: &str) {
+    let battr: Vec<u64> = media_object
+        .pointer("/battr")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_u64)
+        .collect();
+
+    for attr in bid
+        .pointer("/attr")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_u64)
+    {
+        assert!(!battr.contains(&attr), "bid.attr {attr} is blocked by imp.{media}.battr");
+    }
+}
+
+fn assert_media_apis(bid: &Value, media_object: &Value, media: &str) {
+    let offered: Vec<u64> = media_object
+        .pointer("/api")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_u64)
+        .collect();
+
+    for api in bid
+        .pointer("/apis")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_u64)
+    {
+        assert!(offered.contains(&api), "bid.apis {api} is not offered by imp.{media}.api");
+    }
+}
+
+fn assert_media_mimes(bid: &Value, media_object: &Value, media: &str) {
+    let mimes: Vec<&str> = media_object
+        .pointer("/mimes")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    let Some(adm) = bid.pointer("/adm").and_then(Value::as_str) else {
+        return;
+    };
+
+    let mime = if adm.contains("banner.png") {
+        Some("image/png")
+    } else if adm.contains("banner.jpg") {
+        Some("image/jpeg")
+    } else if adm.contains("type=\"video/mp4\"") {
+        Some("video/mp4")
+    } else if adm.contains("type=\"audio/mp4\"") {
+        Some("audio/mp4")
+    } else {
+        None
+    };
+
+    if let Some(mime) = mime {
+        assert!(
+            mimes.is_empty() || mimes.contains(&mime),
+            "the adm {mime} is not in imp.{media}.mimes"
+        );
+    }
 }
 
 /// The seconds a VAST stub states in its `<Duration>` element.
@@ -207,9 +391,10 @@ fn assert_media_type(bid: &Value, request: &Value, impid: &str, spec: SpecVersio
             media_types_of(imp).contains(&mtype),
             "mtype {mtype} does not match the impression"
         );
+        assert!(bid.get("api").is_none(), "2.6 wrote the deprecated api");
     } else {
         assert!(bid.get("mtype").is_none(), "mtype must not be written under 2.5");
-        assert!(bid.get("dur").is_none(), "dur must not be written under 2.5");
+        assert!(bid.get("apis").is_none(), "apis must not be written under 2.5");
         assert!(bid.get("slotinpod").is_none(), "slotinpod must not be written under 2.5");
     }
 }
@@ -277,6 +462,7 @@ fn the_response_knobs_reach_the_response() {
         .seats(SeatCount::new(2))
         .bids_per_seat(BidsPerSeat::new(2))
         .price(Price::cpm(2.5))
+        .expect("2.5 is above the floor")
         .build();
     let json = parse_response(&response);
 

@@ -19,17 +19,21 @@ byte contract.
 - Seven response profiles: `BannerBid`, `VideoBid`, `NativeBid`, `DealBid`, `MultiSeat`, `NoBid`
   and `MaximalResponse`; `IncompatibleResponse` reports a profile the request cannot carry.
 - Response knobs: `SeatCount`, `BidsPerSeat`, `Price`, `Nbr` and `ResponseBuilder::degrade`.
+  `ResponseBuilder::price` returns `PriceBelowFloor` when the price is below the floor of an
+  impression the response would bid on; a deliberately below-floor bid is reachable only through
+  `degrade`.
 - `ResponseMutation`, a response-only degrade set, kept separate from the request `Mutation` so
-  request mutation selection does not change.
+  request mutation selection does not change. It includes `PriceBelowFloor`.
 - `Response` serialization through the `serde` feature and `rtbgen::proptest::pair()`.
 - Response fixtures in `corpus/v1` (`response-*.json` and `[[response]]` in the manifest) and
   `rtbgen::corpus::RESPONSES`.
-- A response `adm` that answers the impression: the HTML banner, the VAST stub and, for native,
-  the creative that returns the assets the request marks `required`. A video or audio bid carries
-  `protocol: 3` (VAST 3.0), the version its `adm` declares and one every request format offers,
-  and runs for the shortest length the impression accepts, with the stub's `<Duration>` stating
-  the same number as `dur`; `nurl` and `burl` carry the `${AUCTION_PRICE}` macro so a win or
-  billing notice can report the clearing price.
+- A response `adm` that answers the impression: the HTML banner (PNG or JPEG, matching
+  `imp.banner.mimes`), the VAST stub and, for native, the creative that returns the assets the
+  request marks `required`. A video bid carries `protocol: 3` (VAST 3.0) and an audio bid
+  `protocol: 9` (DAAST 1.0), the version its `adm` declares and one every request format offers;
+  the bid runs for the shortest length the impression accepts, with the stub's `<Duration>`
+  stating the same number as `dur`; `nurl` and `burl` carry the `${AUCTION_PRICE}` macro so a win
+  or billing notice can report the clearing price.
 - CLI: `--respond`, `--seats`, `--bids-per-seat`, `--price`, `--nbr`, `--response-degrade`; the
   `--list-profiles` output now names the kind of each request and response profile. A response
   knob is an error without `--respond`, a bid knob is an error for `no_bid`, and `--nbr` is an
@@ -45,9 +49,27 @@ byte contract.
 - `request-NNNNNN.json` files, and `response-NNNNNN.json` next to them with `--respond`, are what
   `--out` writes; the output of a request without `--respond` is unchanged. On stdout a response
   follows its request on the next line.
-- No request bytes change: the existing `corpus/v1` request fixtures are byte-identical. The
-  response fixtures are new, so the response contract is fixed by this release: `BidResponse.bidid`
-  is written in its own `resp-N` namespace, not as a bid id.
+- The response contract is fixed by this release: `BidResponse.bidid` is written in its own
+  `resp-N` namespace, not as a bid id.
+- Emitted bytes changed for some existing `(spec, profile, seed, knobs)`: `Video.api` is a video
+  framework (VPAID 2) instead of MRAID, `Audio.protocols` is DAAST 1.0, `Bid.dur` is written under
+  2.5, `Bid.apis` replaces the deprecated `Bid.api` under 2.6, and a non-USD floor advertises its
+  currency first and moves the deal floors into it. `corpus/v1` was regenerated for these changes;
+  0.2.0 is the release that fixes the new contract.
+
+### Fixed
+
+- A `MaximalResponse` bid no longer contradicts the request: `cat` and `attr` are chosen around
+  `bcat`/`battr`, `bundle` is written only for an app request, and `group`, `wratio`, `hratio` and
+  `slotinpod` are omitted when the request does not support them.
+- A banner `adm` states an image type the impression accepts (PNG or JPEG from `imp.banner.mimes`).
+- An audio bid declares DAAST 1.0 (`protocol: 9`) and carries a DAAST stub, not a VAST one.
+- The response honours the deprecated-field policy: `apis` under 2.6, `api` under 2.5, both with
+  `DeprecatedFields::Include`.
+- A price below the impression or deal floor is a typed `PriceBelowFloor` error, not silently
+  emitted; the defect itself moved to `ResponseMutation::PriceBelowFloor`.
+- A non-USD floor is advertised in `cur` and used by every deal floor, so `price >= floor` compares
+  amounts in one currency.
 
 ## [0.1.1] - 2026-11-21
 

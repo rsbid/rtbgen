@@ -40,7 +40,8 @@ let json: String = response.to_json_string();
 draws `nbr` `0`/`2`/`3` from the seed unless `.no_bid_reason(Nbr)` fixes it; the other profiles
 return `IncompatibleResponse` when the request cannot carry them. Knobs:
 `.seats(SeatCount::new(2))`, `.bids_per_seat(BidsPerSeat::new(2))`,
-`.price(Price::cpm(2.50))`, `.no_bid_reason(Nbr::KNOWN_SPIDER)` and `.degrade(...)`.
+`.price(Price::cpm(2.50))` (returns `PriceBelowFloor` below an impression floor),
+`.no_bid_reason(Nbr::KNOWN_SPIDER)` and `.degrade(...)`.
 The response entropy stream is derived from the seed, so generating a response does not change
 the request bytes.
 

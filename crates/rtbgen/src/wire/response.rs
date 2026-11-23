@@ -103,14 +103,6 @@ impl SeatBid {
         Self { bid: BidList::new(), seat: Some(seat), group: None }
     }
 
-    pub(crate) const fn set_group(&mut self, group: Option<Flag>) {
-        self.group = group;
-    }
-
-    pub(crate) const fn bid_count(&self) -> u8 {
-        self.bid.count()
-    }
-
     pub(crate) const fn first_bid_mut(&mut self) -> Option<&mut Bid> {
         self.bid.first_mut()
     }
@@ -288,11 +280,11 @@ impl BidList {
 pub(crate) enum Adm {
     /// A complete document: banner HTML, native JSON, a test fixture.
     Text(&'static str),
-    /// A VAST 3.0 stub of `duration` seconds.
+    /// A VAST 3.0 (video) or DAAST 1.0 (audio) stub of `duration` seconds.
     Vast { media: VastMedia, duration: u32 },
 }
 
-/// The media file a VAST stub advertises.
+/// The media file a VAST or DAAST stub advertises.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum VastMedia {
     /// A progressive `video/mp4` file.
@@ -304,15 +296,26 @@ pub(crate) enum VastMedia {
 /// A VAST 3.0 stub up to the `<Duration>` element.
 const VAST_HEAD: &str = r#"<VAST version="3.0"><!-- rtbgen VAST stub --><Ad><InLine><AdSystem>rtbgen</AdSystem><AdTitle>Example</AdTitle><Impression><![CDATA[https://creative.example/imp]]></Impression><Creatives><Creative><Linear><Duration>"#;
 
+/// A DAAST 1.0 stub up to the `<Duration>` element.
+const DAAST_HEAD: &str = r#"<DAAST version="1.0"><!-- rtbgen DAAST stub --><Ad><InLine><AdSystem>rtbgen</AdSystem><AdTitle>Example</AdTitle><Impression><![CDATA[https://creative.example/imp]]></Impression><Creatives><Creative><Linear><Duration>"#;
+
 impl VastMedia {
-    /// The rest of the stub; only the media file differs.
+    /// The document head of this media type: VAST for video, DAAST for audio.
+    const fn head(self) -> &'static str {
+        match self {
+            Self::Video => VAST_HEAD,
+            Self::Audio => DAAST_HEAD,
+        }
+    }
+
+    /// The rest of the stub; only the media file and the root element differ.
     const fn tail(self) -> &'static str {
         match self {
             Self::Video => {
                 r#"</Duration><MediaFiles><MediaFile delivery="progressive" type="video/mp4"><![CDATA[https://creative.example/video.mp4]]></MediaFile></MediaFiles></Linear></Creative></Creatives></InLine></Ad></VAST>"#
             }
             Self::Audio => {
-                r#"</Duration><MediaFiles><MediaFile delivery="progressive" type="audio/mp4"><![CDATA[https://creative.example/audio.mp4]]></MediaFile></MediaFiles></Linear></Creative></Creatives></InLine></Ad></VAST>"#
+                r#"</Duration><MediaFiles><MediaFile delivery="progressive" type="audio/mp4"><![CDATA[https://creative.example/audio.mp4]]></MediaFile></MediaFiles></Linear></Creative></Creatives></InLine></Ad></DAAST>"#
             }
         }
     }
@@ -327,7 +330,7 @@ impl Adm {
                 f.key("adm")?;
                 let out = f.out();
                 out.write_char('"')?;
-                escape_string(out, VAST_HEAD)?;
+                escape_string(out, media.head())?;
                 write_duration(out, duration)?;
                 escape_string(out, media.tail())?;
                 out.write_char('"')
@@ -372,6 +375,7 @@ pub(crate) struct Bid {
     pub(crate) tactic: Option<&'static str>,
     pub(crate) cat: &'static [&'static str],
     pub(crate) attr: &'static [CreativeAttribute],
+    pub(crate) apis: &'static [ApiFramework],
     pub(crate) api: Option<ApiFramework>,
     pub(crate) protocol: Option<Protocol>,
     pub(crate) qagmediarating: Option<QagMediaRating>,
@@ -400,6 +404,10 @@ setters!(Bid {
 impl Bid {
     pub(crate) const fn id(&self) -> WireId<BidId> {
         self.id
+    }
+
+    pub(crate) const fn impid(&self) -> WireId<ImpId> {
+        self.impid
     }
 
     pub(crate) const fn adm(&self) -> Option<Adm> {
@@ -449,6 +457,7 @@ impl Bid {
         option_string(f, "tactic", self.tactic)?;
         option_string_array(f, "cat", self.cat)?;
         option_number_array(f, "attr", self.attr)?;
+        option_number_array(f, "apis", self.apis)?;
         option_number(f, "api", self.api)?;
         option_number(f, "protocol", self.protocol)?;
         option_number(f, "qagmediarating", self.qagmediarating)?;
@@ -463,9 +472,9 @@ impl Bid {
         option_number(f, "wratio", self.wratio)?;
         option_number(f, "hratio", self.hratio)?;
         option_number(f, "exp", self.exp)?;
+        option_number(f, "dur", self.dur)?;
 
         if spec.is_v26() {
-            option_number(f, "dur", self.dur)?;
             option_number(f, "mtype", self.mtype)?;
             option_number(f, "slotinpod", self.slotinpod)?;
         }
@@ -494,6 +503,7 @@ impl Bid {
             tactic: Some("tactic-1"),
             cat: &["IAB1"],
             attr: &[CreativeAttribute::AUDIO_AUTOPLAY],
+            apis: &[ApiFramework::MRAID_2],
             api: Some(ApiFramework::MRAID_2),
             protocol: Some(Protocol::VAST_4_0),
             qagmediarating: Some(QagMediaRating::ALL_AUDIENCES),
@@ -506,7 +516,7 @@ impl Bid {
             exp: Some(3600),
             dur: Some(15),
             mtype: Some(MType::BANNER),
-            slotinpod: Some(SlotInPod::NOT_IN_POD),
+            slotinpod: Some(SlotInPod::default()),
             ext: Some(RawJson::from_static(r#"{"k":1}"#)),
         }
     }
@@ -529,6 +539,9 @@ mod tests {
         model.set_id(WireId::id(RequestId::default()));
         model.set_bidid(Some(BidResponseId::new(1)));
         model.seats_mut().push_seat(SeatId::new(1));
+        for seat in model.seats_mut().iter_mut() {
+            seat.group = Some(crate::flag::Flag::Yes);
+        }
         model.seats_mut().push_bid(0, &Bid::maximal());
 
         let mut out = String::new();
@@ -541,6 +554,8 @@ mod tests {
         let out = maximal_response(SpecVersion::V26);
         let value: serde_json::Value = serde_json::from_str(&out).expect("valid JSON");
         let bid = value.pointer("/seatbid/0/bid/0").expect("the bid exists");
+
+        assert_eq!(value.pointer("/seatbid/0/group").and_then(serde_json::Value::as_u64), Some(1));
 
         for field in [
             "id",
@@ -559,6 +574,7 @@ mod tests {
             "tactic",
             "cat",
             "attr",
+            "apis",
             "api",
             "protocol",
             "qagmediarating",
@@ -622,7 +638,8 @@ mod tests {
         let value: serde_json::Value = serde_json::from_str(&out).expect("valid JSON");
         let bid = value.pointer("/seatbid/0/bid/0").expect("the bid exists");
 
-        assert!(bid.get("dur").is_none());
+        // `dur` exists since 2.5; only the 2.6 additions stay out.
+        assert!(bid.get("dur").is_some());
         assert!(bid.get("mtype").is_none());
         assert!(bid.get("slotinpod").is_none());
     }

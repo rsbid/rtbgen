@@ -351,6 +351,8 @@ pub(crate) enum Error {
     CorpusMismatch(u32),
     /// A response profile cannot answer the request.
     Incompatible(Box<str>),
+    /// The price knob would bid below a floor.
+    PriceBelowFloor(Box<str>),
     /// The filesystem or a stream failed.
     Io(std::io::Error),
 }
@@ -391,7 +393,7 @@ impl fmt::Display for Error {
             Self::CorpusMismatch(count) => {
                 write!(f, "{count} corpus fixtures differ from the generator")
             }
-            Self::Incompatible(reason) => f.write_str(reason),
+            Self::Incompatible(reason) | Self::PriceBelowFloor(reason) => f.write_str(reason),
             Self::Io(error) => write!(f, "{error}"),
         }
     }

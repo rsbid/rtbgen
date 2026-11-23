@@ -23,8 +23,8 @@ use super::data::{
     DEFAULT_APP, DEFAULT_APP_DEVICE, DEFAULT_DEVICE, DEFAULT_GEO, DEFAULT_IFA,
     DEFAULT_NATIVE_REQUEST, DEFAULT_SITE, DEFAULT_VIDEO_FORMAT, DEVICES, DeviceProfile, FLOORS,
     GPP_SID, GeoProfile, IFAS, IPS, NATIVE_EXT, NATIVE_REQUESTS, NATIVE_VERSIONS, PUBLISHER_CAT,
-    PUBLISHER_NAMES, REGS_EXT, SITE_CAT, SITE_EXT, SITES, SIZES, TMAX, USER_EXT, VIDEO_DELIVERY,
-    VIDEO_DURATIONS, VIDEO_FORMATS, VIDEO_PLACEMENTS, VIDEO_SIZES,
+    PUBLISHER_NAMES, REGS_EXT, SITE_CAT, SITE_EXT, SITES, SIZES, TMAX, USER_EXT, VIDEO_API,
+    VIDEO_DELIVERY, VIDEO_DURATIONS, VIDEO_FORMATS, VIDEO_PLACEMENTS, VIDEO_SIZES,
 };
 use super::privacy::Scenario;
 
@@ -288,7 +288,7 @@ fn build_video(rng: &mut impl Entropy) -> Video {
     video.set_skip(skip);
     video.set_skipmin(skip.map(|_| 5));
     video.set_skipafter(skip.map(|_| 5));
-    video.set_api(if rng.bit(Share::percent(50)) { BANNER_API } else { &[] });
+    video.set_api(if rng.bit(Share::percent(50)) { VIDEO_API } else { &[] });
     video.set_battr(if rng.bit(Share::percent(30)) { BANNER_BATTR } else { &[] });
     video.set_delivery(VIDEO_DELIVERY);
     video.set_pos(Some(choose(rng, BANNER_POS, PlacementPosition::ABOVE_THE_FOLD)));

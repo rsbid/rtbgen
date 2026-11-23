@@ -17,7 +17,7 @@ use crate::write::{
 };
 
 /// An identifier that is either a generated value or a raw string.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum WireId<T> {
     /// The generated identifier.
     Id(T),
@@ -106,6 +106,12 @@ impl WireCurrency {
     }
 }
 
+/// The largest currency list the inline form can carry.
+///
+/// The generated profiles advertise one code; a floor knob can prepend its own
+/// currency, so two are the realistic maximum and the third is headroom.
+pub(crate) const MAX_INLINE_CURRENCIES: usize = 3;
+
 /// The `cur` field: a code array, or a literal of the wrong shape.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) enum Currencies {
@@ -114,6 +120,13 @@ pub(crate) enum Currencies {
     Empty,
     /// The validated array every profile emits.
     Codes(&'static [Currency]),
+    /// A validated array assembled at build time, without allocating.
+    Inline {
+        /// The advertised codes; only the first `len` entries are written.
+        values: [Currency; MAX_INLINE_CURRENCIES],
+        /// The number of entries that are written.
+        len: u8,
+    },
     /// A JSON string instead of an array, such as `"USD"`.
     Text(&'static str),
     /// A literal array or object, such as `["US1"]`.
@@ -126,10 +139,18 @@ impl Currencies {
         Self::Codes(values)
     }
 
+    /// Builds a validated array from inline storage.
+    ///
+    /// `len` is clamped to the capacity when the field is read and written.
+    pub(crate) const fn inline(values: [Currency; MAX_INLINE_CURRENCIES], len: u8) -> Self {
+        Self::Inline { values, len }
+    }
+
     /// Returns the advertised codes, when the field holds the valid shape.
-    pub(crate) const fn advertised(self) -> Option<&'static [Currency]> {
+    pub(crate) fn advertised(&self) -> Option<&[Currency]> {
         match self {
             Self::Codes(values) => Some(values),
+            Self::Inline { values, len } => values.get(..usize::from(*len)),
             Self::Empty | Self::Text(_) | Self::Raw(_) => None,
         }
     }
@@ -143,6 +164,10 @@ impl Currencies {
         match *self {
             Self::Empty => Ok(()),
             Self::Codes(values) => option_currency_array(f, name, values),
+            Self::Inline { .. } => {
+                let values = self.advertised().unwrap_or(&[]);
+                option_currency_array(f, name, values)
+            }
             Self::Text(text) => field_string(f, name, text),
             Self::Raw(raw) => field_raw(f, name, raw),
         }

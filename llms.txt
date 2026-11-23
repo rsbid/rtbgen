@@ -81,8 +81,8 @@ let json: String = response.to_json_string();
 
 - `Request::respond(ResponseProfile, Seed)` — start a response; returns
   `IncompatibleResponse` when the request cannot carry the profile.
-- `ResponseBuilder` — `.seats()`, `.bids_per_seat()`, `.price(Price::cpm(..))`,
-  `.no_bid_reason(Nbr)`, `.degrade()`, `.build()`.
+- `ResponseBuilder` — `.seats()`, `.bids_per_seat()`, `.price(Price::cpm(..))` (returns
+  `PriceBelowFloor` below an impression floor), `.no_bid_reason(Nbr)`, `.degrade()`, `.build()`.
 - `Response::to_json_string()` / `write_json()` — the same writer contract as a request.
 - `pair(Profile, ResponseProfile, Seed)` — build both from one seed.
 - `ResponseProfile`: `BannerBid`, `VideoBid`, `NativeBid`, `DealBid`, `MultiSeat`, `NoBid`,

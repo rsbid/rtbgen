@@ -29,9 +29,9 @@ mod request;
 mod response;
 
 pub(crate) use context::{Deal, DealList, Pmp, Regs, Source};
-pub(crate) use field::{Currencies, WireCurrency, WireId, WireNumber};
+pub(crate) use field::{Currencies, MAX_INLINE_CURRENCIES, WireCurrency, WireId, WireNumber};
 pub(crate) use imp::{Imp, ImpList};
-pub(crate) use media::{Banner, BannerList, Native, Video};
+pub(crate) use media::{Audio, Banner, BannerList, Native, Video};
 pub(crate) use party::{App, Device, Geo, Publisher, Site, User};
 pub(crate) use request::RequestModel;
 pub(crate) use response::{Adm, Bid, ResponseModel, VastMedia};

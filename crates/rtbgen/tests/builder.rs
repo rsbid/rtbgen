@@ -126,6 +126,52 @@ fn the_floor_knob_overrides_every_impression() {
 }
 
 #[test]
+fn a_non_usd_floor_becomes_the_advertised_and_deal_currency() {
+    let value = render(
+        Request::builder(Profile::SiteDisplay)
+            .seed(Seed::new(8))
+            .deals(Deals::new(2))
+            .floor(Floor::cpm(1.5, Currency::EUR)),
+    );
+
+    assert_eq!(
+        value.pointer("/cur/0").and_then(Value::as_str),
+        Some("EUR"),
+        "the floor currency is not the first advertised currency"
+    );
+
+    let imps =
+        value.pointer("/imp").and_then(Value::as_array).expect("the request has impressions");
+    for imp in imps {
+        let deals =
+            imp.pointer("/pmp/deals").and_then(Value::as_array).expect("the marketplace has deals");
+        for deal in deals {
+            assert_eq!(
+                deal.pointer("/bidfloorcur").and_then(Value::as_str),
+                Some("EUR"),
+                "a deal floor stayed in another currency"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_usd_floor_does_not_change_the_advertised_currencies() {
+    let plain = render(Request::builder(Profile::SiteDisplay).seed(Seed::new(8)));
+    let floored = render(
+        Request::builder(Profile::SiteDisplay)
+            .seed(Seed::new(8))
+            .floor(Floor::cpm(1.5, Currency::USD)),
+    );
+
+    assert_eq!(
+        plain.pointer("/cur"),
+        floored.pointer("/cur"),
+        "a USD floor changed the advertised currencies"
+    );
+}
+
+#[test]
 fn the_spec_knob_keeps_the_profile_shape() {
     for profile in Profile::ALL {
         let v25 = render(Request::builder(profile).seed(Seed::new(4)).spec(SpecVersion::V25));

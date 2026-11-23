@@ -195,6 +195,7 @@ pub(super) const BANNER_BATTR: &[BlockedCreativeAttribute] =
 pub(super) const BANNER_EXPDIR: &[ExpandableDirection] =
     &[ExpandableDirection::LEFT, ExpandableDirection::UP];
 pub(super) const BANNER_API: &[ApiFramework] = &[ApiFramework::MRAID_1, ApiFramework::MRAID_2];
+pub(super) const VIDEO_API: &[ApiFramework] = &[ApiFramework::VPAID_2];
 pub(super) const BANNER_POS: &[PlacementPosition] = &[
     PlacementPosition::ABOVE_THE_FOLD,
     PlacementPosition::LOCKED,

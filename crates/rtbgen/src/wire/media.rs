@@ -58,6 +58,21 @@ impl Banner {
         self.h
     }
 
+    /// Returns the MIME types the banner accepts.
+    pub(crate) const fn mimes(&self) -> &'static [&'static str] {
+        self.mimes
+    }
+
+    /// Returns the creative attributes the banner blocks.
+    pub(crate) const fn battr(&self) -> &'static [BlockedCreativeAttribute] {
+        self.battr
+    }
+
+    /// Returns the API frameworks the banner supports.
+    pub(crate) const fn api(&self) -> &'static [ApiFramework] {
+        self.api
+    }
+
     pub(crate) fn write<W: fmt::Write>(&self, f: &mut Object<'_, W>) -> fmt::Result {
         option_number(f, "w", self.w)?;
         option_number(f, "h", self.h)?;
@@ -206,6 +221,16 @@ impl Video {
         self.maxduration
     }
 
+    /// Returns the creative attributes the video impression blocks.
+    pub(crate) const fn battr(&self) -> &'static [BlockedCreativeAttribute] {
+        self.battr
+    }
+
+    /// Returns the API frameworks the video impression supports.
+    pub(crate) const fn api(&self) -> &'static [ApiFramework] {
+        self.api
+    }
+
     pub(crate) fn write<W: fmt::Write>(
         &self,
         f: &mut Object<'_, W>,
@@ -255,7 +280,7 @@ impl Video {
             skip: Some(Flag::Yes),
             skipmin: Some(5),
             skipafter: Some(5),
-            api: &[ApiFramework::MRAID_2],
+            api: &[ApiFramework::VPAID_2],
             battr: &[BlockedCreativeAttribute::AUDIO_AUTOPLAY],
             delivery: &[DeliveryMethod::PROGRESSIVE],
             pos: Some(PlacementPosition::ABOVE_THE_FOLD),
@@ -294,6 +319,11 @@ impl Audio {
         self.maxduration
     }
 
+    /// Returns the creative attributes the audio impression blocks.
+    pub(crate) const fn battr(&self) -> &'static [BlockedCreativeAttribute] {
+        self.battr
+    }
+
     pub(crate) fn write<W: fmt::Write>(&self, f: &mut Object<'_, W>) -> fmt::Result {
         option_string_array(f, "mimes", self.mimes)?;
         option_number(f, "minduration", self.minduration)?;
@@ -314,7 +344,7 @@ impl Audio {
             mimes: &["audio/mp4"],
             minduration: Some(5),
             maxduration: Some(30),
-            protocols: &[Protocol::VAST_2_0, Protocol::VAST_3_0],
+            protocols: &[Protocol::DAAST_1_0, Protocol::DAAST_1_0_WRAPPER],
             startdelay: Some(-1),
             feed: Some(FeedType::MUSIC_STREAM),
             stitched: Some(Flag::Yes),
@@ -349,6 +379,11 @@ impl Native {
     /// Returns the native request document this `imp.native` carries.
     pub(crate) const fn request(&self) -> &'static str {
         self.request
+    }
+
+    /// Returns the creative attributes the native impression blocks.
+    pub(crate) const fn battr(&self) -> &'static [BlockedCreativeAttribute] {
+        self.battr
     }
 
     pub(crate) fn write<W: fmt::Write>(&self, f: &mut Object<'_, W>) -> fmt::Result {

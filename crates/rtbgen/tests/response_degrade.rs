@@ -62,6 +62,19 @@ fn imp_ids(request: &Value) -> Vec<&str> {
         .collect()
 }
 
+fn bid_floor(request: &Value, impid: &str) -> Option<f64> {
+    let imp = request
+        .pointer("/imp")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .find(|imp| imp.pointer("/id").and_then(Value::as_str) == Some(impid))?;
+    let floor = imp.pointer("/bidfloor").and_then(Value::as_f64).unwrap_or(0.0_f64);
+    let deal = imp.pointer("/pmp/deals/0/bidfloor").and_then(Value::as_f64).unwrap_or(0.0_f64);
+
+    Some(floor.max(deal))
+}
+
 fn media_types(request: &Value, impid: &str) -> Vec<u64> {
     let imp = request
         .pointer("/imp")
@@ -260,6 +273,12 @@ fn assert_mutation(target: ResponseMutation, value: &Value, request_json: &Value
                 Some("not a url"),
                 "the nurl was not replaced"
             );
+        }
+        ResponseMutation::PriceBelowFloor => {
+            let price = bid.pointer("/price").and_then(Value::as_f64).expect("price");
+            let impid = bid.pointer("/impid").and_then(Value::as_str).expect("impid");
+            let floor = bid_floor(request_json, impid).expect("the bid impression exists");
+            assert!(price < floor, "price {price} is not below the floor {floor}");
         }
         ResponseMutation::NbrMissing | _ => {}
     }

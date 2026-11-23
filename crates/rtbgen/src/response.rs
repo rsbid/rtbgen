@@ -5,6 +5,7 @@ use alloc::string::String;
 
 use crate::code::Nbr;
 use crate::degrade::{DegradeRate, ResponseMutation};
+use crate::floor::Floor;
 use crate::generate::{self, GeneratedResponse, ResponseConfig};
 use crate::price::Price;
 use crate::profile::Profile;
@@ -52,6 +53,47 @@ impl fmt::Display for IncompatibleResponse {
 }
 
 impl core::error::Error for IncompatibleResponse {}
+
+/// The error returned when a price knob would bid below a floor.
+///
+/// A response knob widens the request, it never contradicts it: a bid below the
+/// floor of an impression the profile can bid on is one the exchange must
+/// reject. That defect stays reachable through [`ResponseBuilder::degrade`]
+/// only, never through [`ResponseBuilder::price`].
+#[derive(Debug, Clone, Copy)]
+pub struct PriceBelowFloor {
+    price: Price,
+    floor: Floor,
+}
+
+impl PriceBelowFloor {
+    pub(crate) const fn new(price: Price, floor: Floor) -> Self {
+        Self { price, floor }
+    }
+
+    /// Returns the price the caller asked for.
+    #[must_use]
+    pub const fn price(self) -> Price {
+        self.price
+    }
+
+    /// Returns the smallest floor the response would have to respect.
+    #[must_use]
+    pub const fn floor(self) -> Floor {
+        self.floor
+    }
+}
+
+impl fmt::Display for PriceBelowFloor {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let price = self.price.money();
+        let floor = self.floor.amount().money();
+
+        write!(f, "price {price} is below the {floor} {} floor", self.floor.currency())
+    }
+}
+
+impl core::error::Error for PriceBelowFloor {}
 
 /// A generated `OpenRTB` bid response.
 ///
@@ -151,8 +193,9 @@ impl Response {
 ///
 /// A builder is created by [`Request::respond`], never directly: that is how
 /// the response stays consistent with the request it answers. Every knob widens
-/// the response instead of contradicting the request, so [`build`](Self::build)
-/// is infallible.
+/// the response instead of contradicting the request; a knob that could
+/// contradict it, [`price`](Self::price), is fallible. [`build`](Self::build)
+/// itself is infallible.
 #[derive(Clone, Copy, Debug)]
 pub struct ResponseBuilder {
     request: Request,
@@ -162,7 +205,11 @@ pub struct ResponseBuilder {
 
 impl ResponseBuilder {
     pub(crate) const fn new(request: &Request, seed: Seed, profile: ResponseProfile) -> Self {
-        Self { request: *request, seed, config: ResponseConfig::new(profile) }
+        Self {
+            request: *request,
+            seed,
+            config: ResponseConfig::new(profile, request.spec(), request.deprecated_fields()),
+        }
     }
 
     /// Sets the upper bound on the number of seats.
@@ -188,11 +235,22 @@ impl ResponseBuilder {
     /// Sets the price of every bid.
     ///
     /// Without this knob the price is derived from the impression or deal floor
-    /// and is always at or above it.
-    #[must_use]
-    pub const fn price(mut self, price: Price) -> Self {
-        self.config = self.config.price(price);
-        self
+    /// and is always at or above it. The price is expressed in the response
+    /// currency, which is the first code of the request's `cur`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PriceBelowFloor`] when `price` is below the floor of an
+    /// impression the profile can bid on. A below-floor bid is not a knob
+    /// override; use [`degrade`](Self::degrade) for a deliberate violation.
+    pub fn price(self, price: Price) -> Result<Self, PriceBelowFloor> {
+        if let Some(floor) = generate::required_floor(self.request.model(), self.config.profile())
+            && price.amount() < floor.amount()
+        {
+            return Err(PriceBelowFloor::new(price, floor));
+        }
+
+        Ok(Self { config: self.config.price(price), ..self })
     }
 
     /// Sets the `nbr` reason of a [`ResponseProfile::NoBid`] response.
@@ -259,6 +317,10 @@ pub fn pair(
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "in tests a panic = a failed test")]
 mod tests {
+    extern crate std;
+
+    use std::string::ToString;
+
     use super::pair;
     use crate::profile::Profile;
     use crate::response_profile::ResponseProfile;
@@ -296,5 +358,60 @@ mod tests {
             request.respond(ResponseProfile::NoBid, Seed::new(1)).expect("no-bid fits").build();
 
         assert!(response.to_json_string().contains("\"nbr\":"));
+    }
+
+    #[test]
+    fn a_price_below_the_floor_is_rejected() {
+        let request = crate::Request::builder(Profile::SiteDisplay)
+            .seed(Seed::new(0))
+            .floor(crate::Floor::cpm(1.5, crate::Currency::USD))
+            .build();
+        let builder =
+            request.respond(ResponseProfile::BannerBid, Seed::new(0)).expect("a banner bid fits");
+        let error = builder.price(crate::Price::cpm(1.0)).expect_err("1.0 is below the floor");
+
+        assert_eq!(error.price().amount(), crate::Cpm::new(1.0));
+        assert_eq!(error.floor().amount(), crate::Cpm::new(1.5));
+        assert_eq!(error.floor().currency(), crate::Currency::USD);
+        assert!(error.to_string().contains("below the 1.5 USD floor"));
+    }
+
+    #[test]
+    fn a_price_equal_to_the_floor_is_accepted() {
+        let request = crate::Request::builder(Profile::SiteDisplay)
+            .seed(Seed::new(0))
+            .floor(crate::Floor::cpm(1.5, crate::Currency::USD))
+            .build();
+        let builder =
+            request.respond(ResponseProfile::BannerBid, Seed::new(0)).expect("a banner bid fits");
+
+        let _accepted =
+            builder.price(crate::Price::cpm(1.5)).expect("the floor itself is accepted");
+    }
+
+    #[test]
+    fn a_deal_floor_above_the_impression_floor_is_the_required_floor() {
+        let request = crate::Request::builder(Profile::PmpDeals)
+            .seed(Seed::new(0))
+            .deals(crate::Deals::new(1))
+            .floor(crate::Floor::cpm(0.1, crate::Currency::USD))
+            .build();
+        let builder =
+            request.respond(ResponseProfile::DealBid, Seed::new(0)).expect("a deal bid fits");
+        let error = builder.price(crate::Price::cpm(0.15)).expect_err("the deal floor is higher");
+
+        assert_eq!(error.floor().amount(), crate::Cpm::new(0.2));
+    }
+
+    #[test]
+    fn a_no_bid_has_no_price_constraint() {
+        let request = crate::Request::builder(Profile::Sparse)
+            .seed(Seed::new(0))
+            .floor(crate::Floor::cpm(1.5, crate::Currency::EUR))
+            .build();
+        let builder = request.respond(ResponseProfile::NoBid, Seed::new(0)).expect("no-bid fits");
+
+        let _accepted =
+            builder.price(crate::Price::cpm(0.0)).expect("a no-bid has no price to compare");
     }
 }

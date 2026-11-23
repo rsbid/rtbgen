@@ -237,9 +237,48 @@ fn response_knobs_match_the_library_bytes() {
         .seats(SeatCount::new(2))
         .bids_per_seat(BidsPerSeat::new(2))
         .price(Price::cpm(2.5))
+        .expect("2.5 is above the floor")
         .build();
 
     assert_eq!(*response_line, expected.to_json_string());
+}
+
+#[test]
+fn a_price_below_the_floor_is_an_error() {
+    let output = run(&["--profile", "site_display", "--respond", "banner_bid", "--price", "0.1"]);
+
+    assert_failure(&output, "below the");
+    assert!(stderr(&output).contains("floor"), "{}", stderr(&output));
+}
+
+#[test]
+fn a_non_usd_floor_sets_the_response_currency() {
+    let output = run(&[
+        "--profile",
+        "site_display",
+        "--respond",
+        "banner_bid",
+        "--seed",
+        "0",
+        "--floor",
+        "1.5",
+        "--currency",
+        "EUR",
+    ]);
+    assert_success(&output);
+
+    let lines: Vec<&str> = stdout(&output).lines().collect();
+    let request: Value = serde_json::from_str(lines.first().expect("a request")).expect("JSON");
+    let response: Value = serde_json::from_str(lines.get(1).expect("a response")).expect("JSON");
+
+    assert_eq!(request.pointer("/cur/0").and_then(Value::as_str), Some("EUR"));
+    assert_eq!(response.pointer("/cur").and_then(Value::as_str), Some("EUR"));
+
+    let price = response
+        .pointer("/seatbid/0/bid/0/price")
+        .and_then(Value::as_f64)
+        .expect("a numeric price");
+    assert!(price >= 1.5_f64, "price {price} is below the EUR floor");
 }
 
 #[test]

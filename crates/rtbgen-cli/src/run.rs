@@ -34,7 +34,8 @@ OPTIONS:
                           deal_bid pmp_deals, multi_seat multi_imp)
     --seats <N>           upper bound on response seats (1..=3; needs --respond)
     --bids-per-seat <N>   upper bound on bids in one response seat (1..=3; needs --respond)
-    --price <CPM>         price of every response bid (needs --respond)
+    --price <CPM>         price of every response bid; must be at or above the floor
+                          (needs --respond)
     --nbr <NAME>          no-bid reason: unknown, invalid_request, known_spider
                           (only with --respond no_bid)
     --response-degrade <%> one response violation in about PERCENT% of responses (0..=100;
@@ -131,7 +132,9 @@ fn respond(generate: &Generate, request: &Request, seed: Seed) -> Result<Option<
         builder = builder.bids_per_seat(bids);
     }
     if let Some(price) = generate.price {
-        builder = builder.price(price);
+        builder = builder
+            .price(price)
+            .map_err(|error| Error::PriceBelowFloor(error.to_string().into()))?;
     }
     if let Some(nbr) = generate.nbr {
         builder = builder.no_bid_reason(nbr);

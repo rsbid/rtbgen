@@ -234,7 +234,9 @@ impl ResponseEntry {
             builder = builder.bids_per_seat(bids);
         }
         if let Some(price) = self.price {
-            builder = builder.price(price);
+            builder = builder.price(price).map_err(|_price_error| {
+                IncompatibleResponse::new(self.profile, "the price is below the impression floor")
+            })?;
         }
         if let Some(reason) = self.nbr {
             builder = builder.no_bid_reason(reason);

@@ -52,8 +52,13 @@ impl RequestModel {
     }
 
     /// Returns the currencies the request advertises, when it has the valid shape.
-    pub(crate) const fn currencies(&self) -> Option<&'static [Currency]> {
+    pub(crate) fn currencies(&self) -> Option<&[Currency]> {
         self.cur.advertised()
+    }
+
+    /// Returns the blocked advertiser categories.
+    pub(crate) const fn bcat(&self) -> &'static [&'static str] {
+        self.bcat
     }
 
     pub(crate) const fn impressions(&self) -> &ImpList {

@@ -93,7 +93,9 @@ entropy stream derived from the seed, so generating one never shifts a request b
 unless `.no_bid_reason(Nbr::...)` fixes it. The other profiles return `IncompatibleResponse` when
 the request cannot carry them, for example `VideoBid` on a banner-only request. Knobs: `.seats(SeatCount::new(2))`, `.bids_per_seat(BidsPerSeat::new(2))`,
 `.price(Price::cpm(2.50))`, `.no_bid_reason(Nbr::KNOWN_SPIDER)` and
-`.degrade(DegradeRate::percent(5))`.
+`.degrade(DegradeRate::percent(5))`. The price knob returns `PriceBelowFloor` when the value is
+below the floor of an impression the response would bid on; a deliberately below-floor bid is
+reachable only through `.degrade(...)`.
 
 | Response profile | Requires | Writes |
 |---|---|---|
@@ -105,11 +107,11 @@ the request cannot carry them, for example `VideoBid` on a banner-only request. 
 | `NoBid` | any request | `nbr`, no `seatbid` |
 | `MaximalResponse` | any request | every field the revision allows |
 
-`ResponseMutation` is the response-side `degrade` set: a price as a string or negative, an
-`impid` or `dealid` outside the request, a currency the request does not advertise, a mismatched
-`mtype`, a missing `adm`, duplicate bid ids, `nbr` beside `seatbid`, a width not from the request
-and an invalid `nurl`. It is separate from the request `Mutation` so the request mutation
-selection does not change.
+`ResponseMutation` is the response-side `degrade` set: a price as a string, negative or below the
+impression floor, an `impid` or `dealid` outside the request, a currency the request does not
+advertise, a mismatched `mtype`, a missing `adm`, duplicate bid ids, `nbr` beside `seatbid`, a
+width not from the request and an invalid `nurl`. It is separate from the request `Mutation` so
+the request mutation selection does not change.
 
 ## Privacy
 
