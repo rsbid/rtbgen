@@ -510,6 +510,21 @@ pub const RESPONSES: &[ResponseEntry] = &[
         1,
         None,
     ),
+    response_entry(
+        "response-no-bid-default-v26-0",
+        entry("sparse-v26-0", SpecVersion::V26, Profile::Sparse, 0),
+        ResponseProfile::NoBid,
+        0,
+    ),
+    with_nbr(
+        response_entry(
+            "response-no-bid-unknown-v26-0",
+            entry("sparse-v26-0", SpecVersion::V26, Profile::Sparse, 0),
+            ResponseProfile::NoBid,
+            0,
+        ),
+        Nbr::UNKNOWN,
+    ),
     with_nbr(
         response_entry(
             "response-no-bid-v26-0",
@@ -694,10 +709,12 @@ mod tests {
 
     extern crate std;
 
-    use super::ALL;
+    use super::{ALL, RESPONSES};
+    use crate::code::Nbr;
     use crate::deprecated::DeprecatedFields;
     use crate::privacy::Privacy;
     use crate::profile::Profile;
+    use crate::response_profile::ResponseProfile;
     use crate::version::SpecVersion;
 
     #[test]
@@ -726,6 +743,36 @@ mod tests {
             );
             assert!(!names.contains(&entry.name()), "{} is listed twice", entry.name());
             names.push(entry.name());
+        }
+
+        for entry in RESPONSES {
+            assert!(
+                entry.name().bytes().all(|byte| byte.is_ascii_lowercase()
+                    || byte.is_ascii_digit()
+                    || byte == b'-'
+                    || byte == b'_'),
+                "{} is not a safe file stem",
+                entry.name()
+            );
+            assert!(!names.contains(&entry.name()), "{} is listed twice", entry.name());
+            names.push(entry.name());
+        }
+    }
+
+    #[test]
+    fn the_response_nbr_coverage_includes_the_default_and_every_reason() {
+        assert!(
+            RESPONSES
+                .iter()
+                .any(|entry| entry.profile() == ResponseProfile::NoBid && entry.nbr().is_none()),
+            "no golden exercises the seed-drawn nbr"
+        );
+
+        for reason in Nbr::ALL {
+            assert!(
+                RESPONSES.iter().any(|entry| entry.nbr() == Some(reason)),
+                "no golden pins {reason}"
+            );
         }
     }
 

@@ -402,6 +402,25 @@ seats = 2
 bids_per_seat = 1
 
 [[response]]
+name = "response-no-bid-default-v26-0"
+request = "sparse-v26-0"
+spec = "2.6"
+request_profile = "sparse"
+request_seed = 0
+profile = "no_bid"
+seed = 0
+
+[[response]]
+name = "response-no-bid-unknown-v26-0"
+request = "sparse-v26-0"
+spec = "2.6"
+request_profile = "sparse"
+request_seed = 0
+profile = "no_bid"
+seed = 0
+nbr = "unknown"
+
+[[response]]
 name = "response-no-bid-v26-0"
 request = "sparse-v26-0"
 spec = "2.6"

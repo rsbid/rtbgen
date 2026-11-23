@@ -534,6 +534,22 @@ mod tests {
     }
 
     #[test]
+    fn every_nbr_name_is_accepted() {
+        for (name, expected) in [
+            ("unknown", Nbr::UNKNOWN),
+            ("invalid_request", Nbr::INVALID_REQUEST),
+            ("known_spider", Nbr::KNOWN_SPIDER),
+        ] {
+            let nbr = |command: Option<Command>| match command {
+                Some(Command::Generate(generate)) => generate.nbr,
+                _ => None,
+            };
+
+            assert_eq!(nbr(parse_command(&["--nbr", name]).ok()), Some(expected));
+        }
+    }
+
+    #[test]
     fn bad_response_values_are_rejected() {
         for value in ["BannerBid", "banner-bid", "unknown", ""] {
             assert!(

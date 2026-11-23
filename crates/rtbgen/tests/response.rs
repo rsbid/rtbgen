@@ -236,6 +236,26 @@ fn a_no_bid_reason_is_written() {
 }
 
 #[test]
+fn every_nbr_constant_is_written_verbatim() {
+    let request = request(Profile::Sparse, SpecVersion::V26, 0);
+
+    for (reason, code) in [
+        (rtbgen::Nbr::UNKNOWN, 0_u64),
+        (rtbgen::Nbr::INVALID_REQUEST, 2),
+        (rtbgen::Nbr::KNOWN_SPIDER, 3),
+    ] {
+        let response = request
+            .respond(ResponseProfile::NoBid, Seed::new(0))
+            .expect("no-bid fits every request")
+            .no_bid_reason(reason)
+            .build();
+        let json = parse_response(&response);
+
+        assert_eq!(json.pointer("/nbr").and_then(Value::as_u64), Some(code));
+    }
+}
+
+#[test]
 fn no_bid_reasons_vary_with_the_seed() {
     let request = request(Profile::Sparse, SpecVersion::V26, 0);
     let mut seen = Vec::new();
