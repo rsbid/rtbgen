@@ -385,9 +385,15 @@ impl MediaKind {
         }
     }
 
+    /// Returns the protocol the `adm` declares.
+    ///
+    /// Every video format the request generator emits (`[VAST 2.0, VAST 3.0]`
+    /// and `[VAST 3.0, VAST 4.0]`) offers VAST 3.0, and the stub is a VAST 3.0
+    /// document, so the bid answers with code 3: a protocol outside
+    /// `imp.video.protocols` would be an unrequested creative format.
     const fn protocol(self) -> Option<Protocol> {
         match self {
-            Self::Video | Self::Audio => Some(Protocol::VAST_4_0),
+            Self::Video | Self::Audio => Some(Protocol::VAST_3_0),
             Self::Banner | Self::Native => None,
         }
     }
@@ -467,7 +473,7 @@ mod tests {
 
         assert_eq!(bid.pointer("/mtype").and_then(Value::as_u64), Some(3));
         assert_eq!(bid.pointer("/dur").and_then(Value::as_u64), Some(15));
-        assert_eq!(bid.pointer("/protocol").and_then(Value::as_u64), Some(7));
+        assert_eq!(bid.pointer("/protocol").and_then(Value::as_u64), Some(3));
         let adm = bid.pointer("/adm").and_then(Value::as_str).expect("an adm");
         assert!(adm.contains("audio/mp4"), "{adm}");
     }

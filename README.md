@@ -98,7 +98,7 @@ the request cannot carry them, for example `VideoBid` on a banner-only request. 
 | Response profile | Requires | Writes |
 |---|---|---|
 | `BannerBid` | a banner impression | `mtype=1`, an HTML `adm` |
-| `VideoBid` | a video impression | `mtype=2`, a VAST stub `adm` |
+| `VideoBid` | a video impression | `mtype=2`, `protocol=3`, a VAST 3.0 stub `adm` |
 | `NativeBid` | a native impression | `mtype=4`, a native JSON `adm` |
 | `DealBid` | a `pmp` with deals | `dealid`, the deal media |
 | `MultiSeat` | at least two impressions | bids split across seats |
@@ -229,9 +229,10 @@ Read the rows the same way:
   response an *answer* need the request: only the pair check rejects an `impid` outside the
   request, a `cur` the request does not advertise and an `mtype` that contradicts the impression.
 - No implementation catches a negative `price`, a `dealid` outside the private marketplace,
-  duplicate `bid.id`, `nbr` beside `seatbid`, an omitted `adm`, a `w` from nowhere or a malformed
-  `nurl`. Those are exchange business rules, and that is why `degrade` exists: each one is a test
-  case for the layer above the parser.
+  duplicate `bid.id`, `nbr` beside `seatbid`, an omitted `adm`, a `w` from nowhere, a malformed
+  `nurl`, or a `protocol` that contradicts the `adm` version and the impression's `protocols`.
+  Those are exchange business rules, and that is why `degrade` exists: each one is a test case for
+  the layer above the parser.
 
 The matrix changed two response bytes before release. `nurl` and `burl` now carry
 `${AUCTION_PRICE}`, because a win or billing notice without the macro cannot report the clearing

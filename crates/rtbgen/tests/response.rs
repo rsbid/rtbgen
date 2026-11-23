@@ -136,6 +136,26 @@ fn assert_bid<'value>(
 }
 
 fn assert_media_type(bid: &Value, request: &Value, impid: &str, spec: SpecVersion) {
+    if let Some(protocol) = bid.pointer("/protocol").and_then(Value::as_u64) {
+        let imp = imp_of(request, impid).expect("the bid impression exists");
+        let mut offered = Vec::new();
+        for media in ["video", "audio"] {
+            let path = std::format!("/{media}/protocols");
+            offered.extend(
+                imp.pointer(&path)
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_u64),
+            );
+        }
+
+        assert!(
+            offered.contains(&protocol),
+            "protocol {protocol} is not offered by the impression: {offered:?}"
+        );
+    }
+
     if spec == SpecVersion::V26 {
         let mtype = bid.pointer("/mtype").and_then(Value::as_u64).expect("mtype under 2.6");
         let imp = imp_of(request, impid).expect("the bid impression exists");
