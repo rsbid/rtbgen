@@ -30,11 +30,13 @@ OPTIONS:
     --include-deprecated  also emit fields the target revision deprecated (off by default)
     --respond <NAME>      also write a bid response: banner_bid, video_bid, native_bid,
                           deal_bid, multi_seat, no_bid, maximal_response
-    --seats <N>           upper bound on response seats (1..=3)
-    --bids-per-seat <N>   upper bound on bids in one response seat (1..=3)
-    --price <CPM>         price of every response bid
+    --seats <N>           upper bound on response seats (1..=3; needs --respond)
+    --bids-per-seat <N>   upper bound on bids in one response seat (1..=3; needs --respond)
+    --price <CPM>         price of every response bid (needs --respond)
     --nbr <NAME>          no-bid reason: unknown, invalid_request, known_spider
-    --response-degrade <%> one response violation in about PERCENT% of responses (0..=100)
+                          (only with --respond no_bid)
+    --response-degrade <%> one response violation in about PERCENT% of responses (0..=100;
+                          needs --respond)
     --out <DIR>           write request-NNNNNN.json (and response-NNNNNN.json) files
     --list-profiles       print the request and response profiles with their kind
     -h, --help            print this help
@@ -326,6 +328,7 @@ mod tests {
 
         assert!(request_json.contains("\"id\":\"req-000005\""));
         assert!(response_json.contains("\"id\":\"req-000005\""));
+        assert!(response_json.contains("\"bidid\":\"resp-1\""));
         assert!(response_json.contains("\"dealid\":\"deal-1\""));
     }
 }

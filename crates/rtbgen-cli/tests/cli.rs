@@ -281,6 +281,14 @@ fn an_incompatible_response_is_an_error() {
 }
 
 #[test]
+fn a_response_knob_without_respond_is_an_error() {
+    let output = run(&["--nbr", "known_spider"]);
+
+    assert_failure(&output, "add `--respond <NAME>`");
+    assert!(stderr(&output).contains("--nbr"), "{}", stderr(&output));
+}
+
+#[test]
 fn bad_flag_values_are_errors() {
     let profile = run(&["--profile", "nope"]);
     assert_failure(&profile, "unknown profile");

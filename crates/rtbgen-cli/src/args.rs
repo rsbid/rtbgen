@@ -122,6 +122,7 @@ impl<I: Iterator<Item = String>> Parser<I> {
 
         let mut generate = self.generate;
         generate.floor = self.floor_cpm.map(|cpm| Floor::cpm(cpm, self.currency));
+        validate_response_flags(&generate)?;
 
         Ok(Command::Generate(generate))
     }
@@ -237,6 +238,38 @@ impl<I: Iterator<Item = String>> Parser<I> {
     }
 }
 
+fn validate_response_flags(generate: &Generate) -> Result<(), Error> {
+    let bid_flag = if generate.seats.is_some() {
+        Some("--seats")
+    } else if generate.bids_per_seat.is_some() {
+        Some("--bids-per-seat")
+    } else if generate.price.is_some() {
+        Some("--price")
+    } else {
+        None
+    };
+
+    let any_flag = bid_flag
+        .or_else(|| generate.nbr.is_some().then_some("--nbr"))
+        .or_else(|| generate.response_degrade.is_some().then_some("--response-degrade"));
+
+    let Some(respond) = generate.respond else {
+        return any_flag.map_or(Ok(()), |flag| Err(Error::ResponseFlagWithoutRespond(flag)));
+    };
+
+    if let Some(flag) = bid_flag
+        && respond == ResponseProfile::NoBid
+    {
+        return Err(Error::ResponseFlagWithoutBids(flag));
+    }
+
+    if generate.nbr.is_some() && respond != ResponseProfile::NoBid {
+        return Err(Error::NbrWithoutNoBid);
+    }
+
+    Ok(())
+}
+
 fn meta(argument: &str) -> Option<Command> {
     match argument {
         "--help" | "-h" => Some(Command::Help),
@@ -308,6 +341,12 @@ pub(crate) enum Error {
     NonUnicode,
     /// `--write` and `--verify` were given together.
     ConflictingModes,
+    /// A response knob was given without `--respond`.
+    ResponseFlagWithoutRespond(&'static str),
+    /// A bid knob was given for a response that carries no bids.
+    ResponseFlagWithoutBids(&'static str),
+    /// `--nbr` was given for a profile that carries bids.
+    NbrWithoutNoBid,
     /// The corpus on disk differs from the generator.
     CorpusMismatch(u32),
     /// A response profile cannot answer the request.
@@ -342,6 +381,13 @@ impl fmt::Display for Error {
             }
             Self::NonUnicode => f.write_str("arguments must be valid UTF-8"),
             Self::ConflictingModes => f.write_str("`--write` and `--verify` cannot be combined"),
+            Self::ResponseFlagWithoutRespond(flag) => {
+                write!(f, "`{flag}` applies to a bid response; add `--respond <NAME>`")
+            }
+            Self::ResponseFlagWithoutBids(flag) => {
+                write!(f, "`{flag}` needs a response with bids; `--respond no_bid` has none")
+            }
+            Self::NbrWithoutNoBid => f.write_str("`--nbr` applies only to `--respond no_bid`"),
             Self::CorpusMismatch(count) => {
                 write!(f, "{count} corpus fixtures differ from the generator")
             }
@@ -507,15 +553,13 @@ mod tests {
     fn the_response_flags_are_parsed() {
         let command = parse_command(&[
             "--respond",
-            "deal_bid",
+            "multi_seat",
             "--seats",
             "3",
             "--bids-per-seat",
             "2",
             "--price",
             "2.5",
-            "--nbr",
-            "known_spider",
             "--response-degrade",
             "50%",
         ])
@@ -524,12 +568,24 @@ mod tests {
         assert!(matches!(
             command,
             Some(Command::Generate(generate))
-                if generate.respond == Some(ResponseProfile::DealBid)
+                if generate.respond == Some(ResponseProfile::MultiSeat)
                     && generate.seats.map(SeatCount::count) == Some(3)
                     && generate.bids_per_seat.map(BidsPerSeat::count) == Some(2)
                     && generate.price.is_some()
-                    && generate.nbr == Some(Nbr::KNOWN_SPIDER)
+                    && generate.nbr.is_none()
                     && generate.response_degrade.map(DegradeRate::basis_points) == Some(5_000)
+        ));
+    }
+
+    #[test]
+    fn the_no_bid_flags_are_parsed() {
+        let command = parse_command(&["--respond", "no_bid", "--nbr", "known_spider"]).ok();
+
+        assert!(matches!(
+            command,
+            Some(Command::Generate(generate))
+                if generate.respond == Some(ResponseProfile::NoBid)
+                    && generate.nbr == Some(Nbr::KNOWN_SPIDER)
         ));
     }
 
@@ -545,7 +601,10 @@ mod tests {
                 _ => None,
             };
 
-            assert_eq!(nbr(parse_command(&["--nbr", name]).ok()), Some(expected));
+            assert_eq!(
+                nbr(parse_command(&["--respond", "no_bid", "--nbr", name]).ok()),
+                Some(expected)
+            );
         }
     }
 
@@ -561,6 +620,52 @@ mod tests {
             assert!(
                 matches!(parse_command(&["--nbr", value]), Err(Error::InvalidValue { .. })),
                 "{value:?} was accepted as an nbr reason"
+            );
+        }
+    }
+
+    #[test]
+    fn a_response_knob_without_respond_is_an_error() {
+        let cases: [&[&str]; 5] = [
+            &["--seats", "2"],
+            &["--bids-per-seat", "2"],
+            &["--price", "1.5"],
+            &["--nbr", "unknown"],
+            &["--response-degrade", "5"],
+        ];
+
+        for args in cases {
+            assert!(
+                matches!(parse_command(args), Err(Error::ResponseFlagWithoutRespond(_))),
+                "{args:?} was accepted without `--respond`"
+            );
+        }
+    }
+
+    #[test]
+    fn a_no_bid_reason_needs_the_no_bid_profile() {
+        assert!(matches!(
+            parse_command(&["--respond", "banner_bid", "--nbr", "unknown"]),
+            Err(Error::NbrWithoutNoBid)
+        ));
+        assert!(matches!(
+            parse_command(&["--respond", "no_bid", "--nbr", "unknown"]),
+            Ok(Command::Generate(_))
+        ));
+    }
+
+    #[test]
+    fn a_bid_knob_needs_a_response_with_bids() {
+        let cases: [&[&str]; 3] = [
+            &["--respond", "no_bid", "--seats", "2"],
+            &["--respond", "no_bid", "--bids-per-seat", "2"],
+            &["--respond", "no_bid", "--price", "1.5"],
+        ];
+
+        for args in cases {
+            assert!(
+                matches!(parse_command(args), Err(Error::ResponseFlagWithoutBids(_))),
+                "{args:?} was accepted for a no-bid response"
             );
         }
     }
