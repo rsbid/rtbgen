@@ -32,6 +32,7 @@ let response = request
     .respond(ResponseProfile::DealBid, Seed::new(42))
     .expect("a deal bid answers a deal request")
     .build();
+
 let json: String = response.to_json_string();
 ```
 

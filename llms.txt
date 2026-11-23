@@ -75,7 +75,8 @@ let response = request
     .respond(ResponseProfile::DealBid, Seed::new(42))
     .expect("a deal bid answers a deal request")
     .build();
-let json = response.to_json_string();
+
+let json: String = response.to_json_string();
 ```
 
 - `Request::respond(ResponseProfile, Seed)` — start a response; returns
@@ -135,5 +136,5 @@ non-ASCII `id`, `site`+`app`, over-cap and huge `imp` lists, duplicate `imp[].id
 - API docs: https://docs.rs/rtbgen
 - Changelog: https://github.com/rsbid/rtbgen/blob/main/CHANGELOG.md
 - Golden corpus: crates/rtbgen/corpus/v1/
-- Parser check: README.md, section "Parser check" (measured with `rtblint-core`, `openrtb`,
-  `openrtb26` and `iab-specs-openrtb`)
+- Parser check: README.md, section "Parser check" — request and response matrices measured with
+  `rtblint-core`, `openrtb`, `openrtb26` and `iab-specs-openrtb`

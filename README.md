@@ -80,7 +80,8 @@ use rtbgen::{Profile, Request, ResponseProfile, Seed};
 
 let request = Request::builder(Profile::PmpDeals).seed(Seed::new(42)).build();
 let response = request
-    .respond(ResponseProfile::DealBid, Seed::new(42))?
+    .respond(ResponseProfile::DealBid, Seed::new(42))
+    .expect("a deal bid answers a deal request")
     .build();
 
 let json: String = response.to_json_string();
@@ -202,6 +203,47 @@ This matrix is why 0.1.0 emits `device.ifa` (not `idfa`), a native request at th
 `skipmin`/`skipafter`/`gpp_sid` only with their parent field, and `source.schain` only under 2.6.
 The same release follows Supply Chain 1.1 (`ver: "1.1"`, `complete: 2`) under 2.6.
 
+### Bid responses
+
+The same procedure was run on responses on 2026-11-23: 140 bid responses (seven response
+profiles, both revisions, ten seeds each), each answering the request profile it belongs to
+(`site_display`→`banner_bid`, `site_video`→`video_bid`, `site_native`→`native_bid`,
+`pmp_deals`→`deal_bid`, `multi_imp`→`multi_seat`, `sparse`→`no_bid`, `maximal`→`maximal_response`).
+Every response mutation got one accepted baseline, searched over seeds 0..=499 under 2.6.
+
+| Implementation | Version | Valid responses accepted | Defects detected |
+|---|---|---|---|
+| [`rtblint-core`](https://crates.io/crates/rtblint-core) (response) | 0.14.8 | 140/140 | 2/12 |
+| [`rtblint-core`](https://crates.io/crates/rtblint-core) (response **and** its request) | 0.14.8 | 140/140 | 5/12 |
+| [`openrtb26`](https://crates.io/crates/openrtb26) | 0.1.1 | 140/140 | 1/12 |
+| [`iab-specs-openrtb`](https://crates.io/crates/iab-specs-openrtb) | 0.5.1 | 120/140 | 1/12 |
+| [`openrtb`](https://crates.io/crates/openrtb) | 0.2.1 | 140/140 | 1/12 |
+
+Read the rows the same way:
+
+- `rtblint-core` (both modes), `openrtb26` and `openrtb` accept all 140 responses, under both
+  revisions. `iab-specs-openrtb` loses the 20 `maximal_response` documents for the `ext` reason
+  above (a map where it expects bytes), not for a response field.
+- A single document can only be checked against its own shape, so a response validator catches
+  `price` as a string and, in `rtblint-core`, a no-bid without `nbr`. The fields that make a
+  response an *answer* need the request: only the pair check rejects an `impid` outside the
+  request, a `cur` the request does not advertise and an `mtype` that contradicts the impression.
+- No implementation catches a negative `price`, a `dealid` outside the private marketplace,
+  duplicate `bid.id`, `nbr` beside `seatbid`, an omitted `adm`, a `w` from nowhere or a malformed
+  `nurl`. Those are exchange business rules, and that is why `degrade` exists: each one is a test
+  case for the layer above the parser.
+
+The matrix changed two response bytes before release. `nurl` and `burl` now carry
+`${AUCTION_PRICE}`, because a win or billing notice without the macro cannot report the clearing
+price, and the native `adm` now answers the assets the request marks `required` instead of always
+sending a title-only creative. Both were rejected only by the pair check, which is the argument
+for running it.
+
+The response table is reproducible: run
+`cargo run --release --manifest-path ci/parser-matrix/Cargo.toml`. The tool is a standalone
+workspace, so the four parser crates never reach `crates/rtbgen` or a consumer's
+`cargo add rtbgen`.
+
 ## Determinism
 
 Same seed + same config + same `rtbgen` version ⇒ byte-identical output, including the mutation
@@ -300,7 +342,8 @@ and response profile.
 
 0.1.0 is the first public release: the request profiles, the `degrade` knob, the privacy
 scenarios and the adapters, over a wire format that tracks OpenRTB 2.6-202611 and the code lists
-verified by the parser matrix. The next release adds bid responses and native placements.
+verified by the parser matrix. 0.2.0 adds bid responses, checked by the same matrix. The next
+release adds native placements.
 
 After a period without behaviour changes, 1.0 freezes the API and the bytes. `corpus/v1` is the
 published byte contract: it covers every `(spec, profile, seed, knobs)` tuple a profile can

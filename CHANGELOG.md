@@ -24,17 +24,25 @@ byte contract.
 - `Response` serialization through the `serde` feature and `rtbgen::proptest::pair()`.
 - Response fixtures in `corpus/v1` (`response-*.json` and `[[response]]` in the manifest) and
   `rtbgen::corpus::RESPONSES`.
+- A response `adm` that answers the impression: the HTML banner, the VAST stub and, for native,
+  the creative that returns the assets the request marks `required`. `nurl` and `burl` carry the
+  `${AUCTION_PRICE}` macro so a win or billing notice can report the clearing price.
 - CLI: `--respond`, `--seats`, `--bids-per-seat`, `--price`, `--nbr`, `--response-degrade`; the
-  `--list-profiles` output now names the kind of each request and response profile.
-- `Cpm`, the shared money parse point behind `Floor` and `Price`. The public `Floor::cpm` and
-  `Price::cpm` constructors are the only float inputs; both convert to the integer model
-  immediately.
+  `--list-profiles` output now names the kind of each request and response profile. A response
+  knob is an error without `--respond`, a bid knob is an error for `no_bid`, and `--nbr` is an
+  error for a profile that carries bids, so no flag is silently ignored.
+- `Cpm`, the shared money type behind `Floor` and `Price`: `Floor::with_amount` and
+  `Price::with_amount` take it, `amount()` returns it, and `Floor::cpm`/`Price::cpm` are the only
+  float inputs. Both convert to the integer model immediately.
 
 ### Changed
 
-- `rtbgen` now writes `request-NNNNNN.json` and, with `--respond`, `response-NNNNNN.json`; the
-  output of a request without `--respond` is unchanged.
-- No request bytes change: the existing `corpus/v1` request fixtures are byte-identical.
+- `request-NNNNNN.json` files, and `response-NNNNNN.json` next to them with `--respond`, are what
+  `--out` writes; the output of a request without `--respond` is unchanged. On stdout a response
+  follows its request on the next line.
+- No request bytes change: the existing `corpus/v1` request fixtures are byte-identical. The
+  response fixtures are new, so the response contract is fixed by this release: `BidResponse.bidid`
+  is written in its own `resp-N` namespace, not as a bid id.
 
 ## [0.1.1] - 2026-11-21
 
