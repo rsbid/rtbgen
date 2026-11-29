@@ -8,7 +8,7 @@ The emitted bytes are part of the public API: changing them for an existing
 `(spec, profile, seed, knobs)` is a breaking change. `corpus/v1` is the initial
 byte contract.
 
-## [0.2.0] - Unreleased
+## [0.2.0] - 2026-11-29
 
 ### Added
 
@@ -25,7 +25,7 @@ byte contract.
 - `ResponseMutation`, a response-only degrade set, kept separate from the request `Mutation` so
   request mutation selection does not change. It includes `PriceBelowFloor`.
 - `Response` serialization through the `serde` feature and `rtbgen::proptest::pair()`.
-- Response fixtures in `corpus/v1` (`response-*.json` and `[[response]]` in the manifest) and
+- Response fixtures in `corpus/v2` (`response-*.json` and `[[response]]` in the manifest) and
   `rtbgen::corpus::RESPONSES`.
 - A response `adm` that answers the impression: the HTML banner (PNG or JPEG, matching
   `imp.banner.mimes`), the VAST stub and, for native, the creative that returns the assets the
@@ -54,8 +54,8 @@ byte contract.
 - Emitted bytes changed for some existing `(spec, profile, seed, knobs)`: `Video.api` is a video
   framework (VPAID 2) instead of MRAID, `Audio.protocols` is DAAST 1.0, `Bid.dur` is written only
   under 2.6, `Bid.apis` replaces the deprecated `Bid.api` under 2.6, and a non-USD floor advertises
-  its currency first and moves the deal floors into it. `corpus/v1` was regenerated for these
-  changes; 0.2.0 is the release that fixes the new contract.
+  its currency first and moves the deal floors into it. `corpus/v1` stays frozen at the 0.1.1 bytes;
+  0.2.0 adds `corpus/v2` for the new contract and `rtbgen::corpus` points at v2.
 
 ### Fixed
 

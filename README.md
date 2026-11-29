@@ -258,14 +258,15 @@ workspace, so the four parser crates never reach `crates/rtbgen` or a consumer's
 
 Same seed + same config + same `rtbgen` version ⇒ byte-identical output, including the mutation
 a degraded request carries. The PRNG is `rtbgen`'s own (not `rand`, whose algorithm is not
-guaranteed stable across versions), key order is fixed, and `corpus/v1/` is checked in and
+guaranteed stable across versions), key order is fixed, and `corpus/v2/` is checked in and
 verified by the test suite.
 
 **Changing the bytes of existing output is a semver-major change.**
 
-The corpus lives in [`crates/rtbgen/corpus/v1`](https://github.com/rsbid/rtbgen/tree/main/crates/rtbgen/corpus/v1): `manifest.toml` names
+The corpus lives in [`crates/rtbgen/corpus/v2`](https://github.com/rsbid/rtbgen/tree/main/crates/rtbgen/corpus/v2): `manifest.toml` names
 every entry and the JSON files are the bytes. Regenerate them with `rtbgen corpus --write`;
-never edit them by hand.
+never edit them by hand. `corpus/v1/` is the frozen 0.1.x contract: 0.2.0 changed some request
+bytes, so it added a new contract instead of rewriting the published one.
 
 ## Fuzzing and property tests
 
@@ -312,7 +313,7 @@ The output is byte-stable; do not sort keys or post-process it.
 
 ```toml
 [dev-dependencies]
-rtbgen = "0.1"
+rtbgen = "0.2"
 ```
 
 `to_json_string` needs the default `alloc` feature. `default-features = false` gives a `no_std`
@@ -321,7 +322,7 @@ writer: `write_json(&mut impl fmt::Write)`. The core has no unconditional runtim
 Optional features add adapters, never new bytes:
 
 ```toml
-rtbgen = { version = "0.1", features = ["arbitrary", "proptest", "serde"] }
+rtbgen = { version = "0.2", features = ["arbitrary", "proptest", "serde"] }
 ```
 
 | Feature | Adds |
@@ -360,9 +361,10 @@ scenarios and the adapters, over a wire format that tracks OpenRTB 2.6-202611 an
 verified by the parser matrix. 0.2.0 adds bid responses, checked by the same matrix. The next
 release adds native placements.
 
-After a period without behaviour changes, 1.0 freezes the API and the bytes. `corpus/v1` is the
-published byte contract: it covers every `(spec, profile, seed, knobs)` tuple a profile can
-produce, so a later change to emitted bytes ships `corpus/v2` and a breaking minor.
+After a period without behaviour changes, 1.0 freezes the API and the bytes. `corpus/v2` is the
+current byte contract: it covers every `(spec, profile, seed, knobs)` tuple a profile can
+produce, so a later change to emitted bytes ships `corpus/v3` and a breaking minor. `corpus/v1`
+stays as the frozen 0.1.x contract.
 
 ## License
 
