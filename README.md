@@ -168,7 +168,7 @@ carries. A mutation never breaks JSON: it breaks OpenRTB.
 
 ## Parser check
 
-The mutation table was measured, not guessed. On 2026-11-21, `rtbgen` 0.1.0 generated 180
+The mutation table was measured, not guessed. On 2026-11-29, `rtbgen` 0.2.0 generated 180
 requests (nine profiles, both revisions, ten seeds each) and one accepted baseline per mutation
 and implementation, searched over seeds 0..=499. Each implementation below parsed every request;
 a mutation counts as detected only when its baseline was **accepted** before the mutation and
@@ -207,7 +207,7 @@ The same release follows Supply Chain 1.1 (`ver: "1.1"`, `complete: 2`) under 2.
 
 ### Bid responses
 
-The same procedure was run on responses on 2026-11-23: 140 bid responses (seven response
+The same procedure was run on responses on 2026-11-29: 140 bid responses (seven response
 profiles, both revisions, ten seeds each), each answering the request profile it belongs to
 (`site_display`→`banner_bid`, `site_video`→`video_bid`, `site_native`→`native_bid`,
 `pmp_deals`→`deal_bid`, `multi_imp`→`multi_seat`, `sparse`→`no_bid`, `maximal`→`maximal_response`).
@@ -249,7 +249,7 @@ creative ran 15 seconds for an impression whose `minduration` was 30. A bid now 
 `protocol: 3` and with the shortest length the impression accepts, the `adm` states that same
 length, and the pair test asserts both rules.
 
-The response table is reproducible: run
+Both tables are reproducible: run
 `cargo run --release --manifest-path ci/parser-matrix/Cargo.toml`. The tool is a standalone
 workspace, so the four parser crates never reach `crates/rtbgen` or a consumer's
 `cargo add rtbgen`.
